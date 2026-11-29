@@ -7,9 +7,8 @@
  "owner": "",
  "params": {},
  "created_at": "2026-11-26 00:22:22",
- "updated_at": "2026-11-29 21:53:12",
+ "updated_at": "2026-11-29 21:47:12",
  "added_doc_types": [
-  "deep_tag",
-  "link_hpp"
+  "deep_tag"
  ]
 }
