@@ -1,0 +1,14 @@
+{
+ "id": "parse_deep_topic_r9",
+ "stage": "parse",
+ "title": "딥서치 국내토픽 파싱",
+ "description": "",
+ "author": "백영상",
+ "author_id": "yspaik",
+ "owner": "백영상",
+ "source_id": "parse",
+ "params": {},
+ "created_at": "2026-11-29 21:57:04",
+ "updated_at": "2026-11-29 21:57:04",
+ "doc_type": "deep_topic"
+}
