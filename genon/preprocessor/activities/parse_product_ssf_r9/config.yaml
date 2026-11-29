@@ -171,7 +171,7 @@ output:
   format: "docling"
   # 표 형식. html(기본) | markdown | auto(병합 셀·여러 줄 헤더가 있으면 html, 아니면 markdown).
   # markdown 은 병합 셀을 표현하지 못해 헤더의 상하 관계가 사라짐. format 이 docling 인 일반 문서에는 영향 없음
-  table_format: "markdown"
+  table_format: "html"
 
 # 민감정보 분류: 요청 파라미터 guardrail_call=1 이면 문서 전체를 한 번 분류해 결과(sensitive_infos)를 청킹 단계로 넘김.
 # chunk 에 라벨을 붙이거나 가리는 처리는 청킹 단계 담당
