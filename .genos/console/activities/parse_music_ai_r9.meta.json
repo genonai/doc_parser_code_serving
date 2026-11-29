@@ -1,0 +1,14 @@
+{
+ "id": "parse_music_ai_r9",
+ "stage": "parse",
+ "title": "뮤직 AI 파싱",
+ "description": "music_ai 문서유형 전용 파싱(9회차)",
+ "author": "백영상",
+ "author_id": "yspaik",
+ "owner": "백영상",
+ "source_id": "parse",
+ "params": {},
+ "created_at": "2026-11-29 20:56:54",
+ "updated_at": "2026-11-29 20:56:54",
+ "doc_type": "music_ai"
+}
