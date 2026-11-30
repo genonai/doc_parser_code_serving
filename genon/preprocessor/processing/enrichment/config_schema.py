@@ -65,7 +65,7 @@ WIRING_KEYS = frozenset({
 # 레코드형 3종이 공유하는 키(값 조립 → 본문 조립 파이프라인).
 _RECORD_COMMON = frozenset({
     "required", "defaults", "constants",
-    "value_map", "keep", "transforms", "derive", "pack", "filter",
+    "value_map", "keep", "transforms", "compute", "derive", "pack", "filter",
     "llm_fields", "meta_include",
     "text_fields", "split", "chunk_prefix_fields", "field_labels",
 })
@@ -89,7 +89,7 @@ EXTRACTOR_KEYS: dict[str, frozenset[str]] = {
         "shared_fields", "sections", "ignore_keys", "raw_fields",
         "required_shared_fields", "missing_policy",
         "defaults", "constants", "llm_fields",
-        "value_map", "transforms", "derive", "pack", "meta_include",
+        "value_map", "transforms", "compute", "derive", "pack", "meta_include",
         "text_fields", "field_labels", "first_chunk_fields",
     }),
     # 문서 단위 LLM 추출. 프롬프트·연결·출력필드가 중심이지만 원천이 하나는 아니다 —
@@ -102,7 +102,7 @@ EXTRACTOR_KEYS: dict[str, frozenset[str]] = {
         "system_prompt", "user_prompt", "system_prompt_file", "user_prompt_file", "prompt",
         "output_fields", "constants", "defaults", "parser", "pages", "variables", "template",
         "thinking", "thinking_dialect",
-        "front_matter_map", "file_fields", "value_map", "transforms", "derive", "pack",
+        "front_matter_map", "file_fields", "value_map", "transforms", "compute", "derive", "pack",
         "meta_include", "body_fields", "chunk_prefix_fields", "first_chunk_fields", "field_labels",
         "short_chunk_size",
     }),
@@ -111,7 +111,7 @@ EXTRACTOR_KEYS: dict[str, frozenset[str]] = {
     # 그 뒤의 값 파이프라인은 llm·python 과 같다 — 값을 만드는 방법만 다르다.
     "html_select": frozenset({
         "select_map", "file_fields", "constants", "defaults",
-        "value_map", "transforms", "derive", "pack", "meta_include",
+        "value_map", "transforms", "compute", "derive", "pack", "meta_include",
         "body_fields", "chunk_prefix_fields", "first_chunk_fields", "field_labels",
         "short_chunk_size",
     }),
@@ -120,7 +120,7 @@ EXTRACTOR_KEYS: dict[str, frozenset[str]] = {
     "python": frozenset({
         "file", "callable",
         "output_fields", "constants", "defaults",
-        "value_map", "transforms", "derive", "pack", "meta_include",
+        "value_map", "transforms", "compute", "derive", "pack", "meta_include",
         "body_fields", "chunk_prefix_fields", "first_chunk_fields", "field_labels",
         "short_chunk_size",
     }),

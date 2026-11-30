@@ -477,34 +477,39 @@ def _stutter(text: str, min_run: int) -> int:
 _WORD_RE = re.compile(r"[^\W_]+")
 
 
+# 외래 문자로 세는 문자체계. 유니코드 글자 이름의 첫 낱말(HALFWIDTH·FULLWIDTH 다음 낱말)로 가린다.
+# 한글·라틴·그리스와, 문자체계가 아닌 글자(수식 글자·단위 기호·수학 문자·반각 한글 자모·미할당
+# 코드포인트)는 목록에 없으므로 세지 않는다. 한자는 KS X 1001 밖의 것만 센다.
+_FOREIGN_SCRIPTS = frozenset((
+    "HIRAGANA", "KATAKANA", "BOPOMOFO", "YI", "CYRILLIC", "ARMENIAN", "GEORGIAN", "HEBREW",
+    "ARABIC", "SYRIAC", "THAANA", "ETHIOPIC", "THAI", "LAO", "KHMER", "MYANMAR", "TIBETAN",
+    "MONGOLIAN", "DEVANAGARI", "BENGALI", "GURMUKHI", "GUJARATI", "ORIYA", "TAMIL", "TELUGU",
+    "KANNADA", "MALAYALAM", "SINHALA",
+))
+
+
 @lru_cache(maxsize=4096)
 def _is_foreign(c: str) -> bool:
-    """한국어 문서에 정상으로 나오지 않는 글자인지. 미할당 코드포인트도 포함한다.
+    """한국어·영어가 아닌 문자체계의 글자인지.
 
-    한글·라틴·그리스(수식 기호)·KS X 1001 에 있는 한자는 정상으로 본다. 숫자·구두점·기호와
-    사용자 영역 문자(약관 PDF 의 ①·글머리표가 들어온다)는 글자가 아니므로 세지 않는다.
+    _FOREIGN_SCRIPTS 에 든 문자체계의 글자(범주 Lo·Ll·Lu)와 KS X 1001 에 없는 한자만 센다.
+    보조 기호(범주 Lm: ʼ ˆ ー ｰ 々), 단위 기호(ℓ Ω Å), 수학 문자, 반각 한글 자모, 미할당
+    코드포인트처럼 특정 언어를 가리키지 않는 글자는 세지 않는다.
     """
-    category = unicodedata.category(c)
-    if category == "Cn":
-        return True
-    if not category.startswith("L") or c == "ー":
+    if unicodedata.category(c) not in ("Lo", "Ll", "Lu"):
         return False
-    o = ord(c)
-    if (0xAC00 <= o <= 0xD7A3 or 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F
-            or 0xA960 <= o <= 0xA97F or 0xD7B0 <= o <= 0xD7FF):
-        return False                                    # 한글
-    if (o < 0x250 or 0x1E00 <= o <= 0x1EFF or 0xFF21 <= o <= 0xFF5A
-            or 0x2C60 <= o <= 0x2C7F or 0xA720 <= o <= 0xA7FF):
-        return False                                    # 라틴
-    if 0x370 <= o <= 0x3FF or 0x1F00 <= o <= 0x1FFF:
-        return False                                    # 그리스
-    if 0x3400 <= o <= 0x9FFF or 0xF900 <= o <= 0xFAFF or o >= 0x20000:
+    words = unicodedata.name(c, "").split()
+    if words and words[0] in ("HALFWIDTH", "FULLWIDTH"):
+        words = words[1:]
+    if not words:
+        return False
+    if words[0] == "CJK":
         try:
             c.encode("euc-kr")                          # KS X 1001 한자
             return False
         except UnicodeEncodeError:
             return True
-    return True
+    return words[0] in _FOREIGN_SCRIPTS
 
 
 def _foreign(text: str) -> tuple:

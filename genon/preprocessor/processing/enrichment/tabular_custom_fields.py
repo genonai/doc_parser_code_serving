@@ -37,6 +37,7 @@ from .custom_fields_enricher import (
     normalize_doc_type,
     normalize_doc_types,
 )
+from .field_compute import apply_compute, compile_compute, referenced_names
 from .field_transforms import VALUE_TRANSFORMS, detect_payload_kind, render_field_text
 
 # 표 출력 포맷 기본값은 json_records 와 한 벌을 쓴다 — 경로마다 기본값이 갈리면
@@ -387,6 +388,8 @@ def collect_target_field_names(cfg: dict) -> set[str]:
     # derive 는 다른 필드를 합쳐 새 목표필드를 만든다. 여기 넣지 않으면 그 필드를
     # text_fields 에 쓰면 오탐 경고가 나고, chunk_prefix_fields/filter 에 쓰면 기동이 실패한다.
     names |= set(cfg.get("derive") or {})
+    # compute 도 다른 필드로 새 목표필드를 만든다(derive 와 같은 이유로 여기 넣는다).
+    names |= set(cfg.get("compute") or {})
     # pack 도 다른 필드를 묶어 새 목표필드를 만든다(derive 와 같은 이유로 여기 넣는다).
     names |= set(cfg.get("pack") or {})
     names |= {
@@ -1033,6 +1036,7 @@ def _fields_used_outside_meta(cfg: dict) -> set[str]:
     for template in (cfg.get("derive") or {}).values():
         if isinstance(template, str):
             used |= set(_DERIVE_VAR_RE.findall(template))
+    used |= referenced_names(cfg)
     for sources in (cfg.get("pack") or {}).values():
         if isinstance(sources, (list, tuple)):
             used |= {str(name) for name in sources}
@@ -1396,6 +1400,7 @@ class CustomFieldsMapperBase:
     value_map: dict
     transforms: dict
     derive: dict
+    # compute 는 여기 선언하지 않는다 — 값 파이프라인이 getattr 로 읽어 생성자를 우회한 객체도 견딘다.
 
     @classmethod
     def _config_label(cls, config_file: str) -> str:
@@ -1448,7 +1453,7 @@ class CustomFieldsMapperBase:
     def _apply_value_pipeline(
         self, fields: dict, *, html_renderer: Any = None, context: str = ""
     ) -> dict | None:
-        """원시 매핑 값에 defaults → constants → value_map → keep → transforms → derive 를 건다.
+        """원시 매핑 값에 defaults → constants → value_map → keep → transforms → compute → derive 를 건다.
 
         keep 으로 남은 값이 없으면 변환하지 않고 None 을 돌려준다. 호출측은 그 레코드를 filter 에
         걸린 것과 같이 센다. keep 이 변환보다 먼저인 것은 to_json 뒤에는 원소를 셀 수 없기 때문이다.
@@ -1476,6 +1481,8 @@ class CustomFieldsMapperBase:
         if not apply_keep(fields, getattr(self, "keep", None) or {}):
             return None
         apply_transforms(fields, self.transforms, html_renderer)
+        # 계산은 원천 필드의 변환 뒤, 결합 앞이다 — template 이 계산 결과를 이을 수 있다.
+        apply_compute(fields, getattr(self, "compute", None))
         apply_derive(fields, self.derive, self.transforms)
         return fields
 
@@ -1517,6 +1524,7 @@ class TabularCustomFieldsMapper(CustomFieldsMapperBase):
         self.transforms = compile_transforms(
             self.config.get("transforms"), label=label, cfg=self.config
         )
+        self.compute = compile_compute(self.config, label=label)
         self.derive = compile_derive(self.config, label=label)
         self.pack = compile_pack(self.config, label=label)
         self.meta_exclude = compile_meta_exclude(self.config, label=label)

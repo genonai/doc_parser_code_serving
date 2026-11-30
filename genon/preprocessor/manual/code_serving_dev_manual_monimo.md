@@ -1,18 +1,17 @@
-# 모니모 전처리기 (파싱, 청킹)개발 매뉴얼
+# 모니모 전처리기 (파싱, 청킹) 개발 매뉴얼
 
-이 문서는 모니모 환경에 배포된 문서 전처리기에서 문서 유형(doc_type)을 추가하고, 파싱·청킹 설정과 코드를 고쳐 반영하는 방법을 설명합니다.
-대상 독자는 전처리기 스튜디오 화면에서 설정 파일과 `processor.py`를 편집하는 모니모 현장 개발자입니다. Python·YAML 의 기본 사용 경험을 전제로 하며, 전처리기 내부 구조는 몰라도 됩니다.
-처음 읽는다면 [0.2 doc_type 추가 작업 순서](#02-doc_type-추가-작업-순서)를 먼저 봅니다. 작업 순서와 각 단계에서 볼 절이 정리되어 있습니다.
+이 문서는 모니모 환경에 배포된 문서 전처리기에서 문서 유형(doc_type)을 추가하고, 파싱·청킹 설정과 코드를 수정하여 반영하는 방법을 설명합니다.  
+대상 독자는 전처리기 스튜디오 화면에서 설정 파일과 `processor.py`를 편집하는 모니모 현장 개발자입니다. Python·YAML 의 기본 사용 경험을 전제로 합니다. 처음 읽는다면 [0.2 문서 유형 추가 작업 순서](#02-문서-유형-추가-작업-순서)의 내용을 먼저 확인하세요. 작업 순서와 각 단계에서 확인가능한 내용이 정리되어 있습니다.
 
 ## 목차
 
 - [0. 시작하기](#0-시작하기)
-  - [0.1 화면 구성](#01-화면-구성) · [0.2 doc_type 추가 작업 순서](#02-doc_type-추가-작업-순서)
-- [1. 파싱 단계: doc_type 추가](#1-파싱-단계-doc_type-추가)
-  - [1.1 입력 형태에 맞는 kind 선택](#11-입력-형태에-맞는-kind-선택) · [1.2 입력 형태별 예시](#12-입력-형태별-예시) · [1.3 custom_field yaml 작성](#13-custom_field-yaml-작성) · [1.4 자주 사용하는 설정](#14-자주-사용하는-설정)
-  - [1.5 doc_type 등록](#15-doc_type-등록) · [1.6 Python 추출기](#16-python-추출기) · [1.7 processor.py 수정이 필요한 경우](#17-processorpy-수정이-필요한-경우) · [1.8 파싱 config.yaml 옵션](#18-파싱-configyaml-옵션)
+  - [0.1 화면 구성](#01-화면-구성) · [0.2 문서 유형 추가 작업 순서](#02-문서-유형-추가-작업-순서)
+- [1. 파싱 단계: 문서 유형 추가](#1-파싱-단계-문서-유형-추가)
+  - [1.1 입력 형태에 맞는 yaml 템플릿 선택](#11-입력-형태에-맞는-yaml-템플릿-선택) · [1.2 입력 형태별 예시](#12-입력-형태별-예시) · [1.3 자주 사용하는 설정](#13-자주-사용하는-설정)
+  - [1.4 문서 유형(doc_type) 등록](#14-문서-유형doc_type-등록) · [1.5 processor.py 수정이 필요한 경우](#15-processorpy-수정이-필요한-경우) · [1.6 파싱 옵션 (config.yaml)](#16-파싱-옵션-configyaml)
 - [2. 청킹 단계: 확인 사항](#2-청킹-단계-확인-사항)
-  - [2.1 청킹 단계 수정이 필요한 경우](#21-청킹-단계-수정이-필요한-경우) · [2.2 doc_type별 검증 설정](#22-doc_type별-검증-설정) · [2.3 processor.py 수정이 필요한 경우](#23-processorpy-수정이-필요한-경우) · [2.4 청킹 config.yaml 옵션](#24-청킹-configyaml-옵션)
+  - [2.1 청킹 단계 수정이 필요한 경우](#21-청킹-단계-수정이-필요한-경우) · [2.2 문서 유형별 검증 설정](#22-문서-유형별-검증-설정) · [2.3 processor.py 수정이 필요한 경우](#23-processorpy-수정이-필요한-경우) · [2.4 청킹 옵션 (config.yaml)](#24-청킹-옵션-configyaml)
 - [3. 문제 해결](#3-문제-해결)
 - 부록: [A. custom_fields 설정 레퍼런스](#부록-a-custom_fields-설정-레퍼런스) · [B. processor.py 확장 지점](#부록-b-processorpy-확장-지점) · [C. 결과 형식과 오류](#부록-c-결과-형식과-오류) · [D. 용어집](#부록-d-용어집) · [E. 지원 요청](#부록-e-지원-요청)
 
@@ -22,99 +21,76 @@
 
 ### 0.1 화면 구성
 
-전처리기 스튜디오는 파싱 단계(parse activity)에서 원본 파일을 읽어 필드를 뽑고, 청킹 단계(chunk activity)에서 검색용 청크(chunk)로 나뉜 뒤 임베딩, 적재됩니다.
+전처리기 스튜디오는 파싱 단계(parse activity)에서 원본 파일을 읽어 필드를 추출하고, 청킹 단계(chunk activity)에서 청킹한 후 임베딩, 적재됩니다.
 
 ```
 원본 파일 ──파싱 단계(parse)──▶ 파싱 결과 JSON ──청킹 단계(chunk)──▶ chunk 목록 ──▶ embedding·적재
 ```
 
-설정·코드 편집과 저장·push, activity 추가·복제·삭제, doc_type 추가, 단건 실행은 모두 전처리기 스튜디오에서 하며 화면 사용 방법은 전처리기 스튜디오 사용 설명서를 봅니다. 이 문서는 무엇을 어떻게 고치는지를 다룹니다. 이 문서의 "기동 실패"는 설정 오류 때문에 activity를 실행할 수 없는 상태를 말합니다.
+설정·코드 편집과 저장·push, activity 추가·복제·삭제, doc_type 추가, 단건 실행은 모두 전처리기 스튜디오에서 하며 화면 사용 방법은 전처리기 스튜디오 사용 설명서를 봅니다. 이 문서는 파싱과 청킹에 관련된 파일을 수정하는 방법을 다룹니다. 
 
 단계마다 편집할 수 있는 항목은 세 가지입니다.
 
 
-| 편집 항목             | 파싱 단계                                           | 청킹 단계                           | 하는 일                                     |
-| ----------------- | ----------------------------------------------- | ------------------------------- | ---------------------------------------- |
-| ① yaml 편집         | `activities/parse/custom_field_<doc_type>.yaml` | 없음(문서 유형별 yaml 을 두지 않습니다)       | 문서 유형별 필드 추출과 청크 본문 구성 규칙                |
-| ② processor.py 편집 | `activities/parse/processor.py`                 | `activities/chunk/processor.py` | 입력 구조 변환, doc\_type 별 옵션, 값 변환기, 청크 수정   |
-| ③ config.yaml 옵션  | `activities/parse/config.yaml`                  | `activities/chunk/config.yaml`  | 단계 공통 옵션과 doc\_type 등록(파싱), 청크 크기·검증(청킹) |
+| 편집 항목             | 파싱 단계                          | 청킹 단계           | 하는 일                                     |
+| ----------------- | ------------------------------ | --------------- | ---------------------------------------- |
+| ① yaml 편집         | `custom_field_<doc_type>.yaml` | 없음              | 문서 유형별 필드 추출과 청크 본문 구성 규칙                |
+| ② processor.py 편집 | `processor.py`                 | `processor.py`  | 입력 구조 변환, doc\_type 별 옵션, 청크 수정          |
+| ③ 옵션(config.yaml) | `스튜디오의 옵션에서 수정`                | `스튜디오의 옵션에서 수정` | 단계 공통 옵션과 doc\_type 등록(파싱), 청크 크기·검증(청킹) |
 
 
-프롬프트 파일(`activities/parse/prompt_*.md`)도 파싱 단계 폴더에 있습니다. 화면의 옵션 설명(툴팁)은 config.yaml 의 주석이며, 이 문서의 옵션 표는 그 주석을 요약한 것입니다. 모니모 config.yaml 에는 모니모가 바꾸는 키만 값으로 적혀 있고, 나머지 키는 주석 처리된 설명으로만 남아 있습니다. 값을 적지 않은 키는 코드 기본값으로 동작하며, 바꿀 때는 주석을 풀고 값을 고칩니다.
+### 0.2 문서 유형 추가 작업 순서
 
-### 0.2 doc_type 추가 작업 순서
-
-새 문서 유형은 아래 순서로 추가합니다. 앞 단계로 해결되면 다음 단계로 넘어가지 않습니다.
+새 문서 유형을 추가하는 전략은 아래 순서로 진행합니다. 앞 단계에서 해결되면 다음 단계로 넘어가지 않습니다.
 
 
-| 단계  | 수정 대상                                                                                                | 이 단계에서 처리하는 것                                       | 다음 단계로 넘어가는 기준                                                         |
-| --- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------- | ---------------------------------------------------------------------- |
-| 1   | `custom_field_<doc_type>.yaml` 작성 + 등록(규칙 파일의 `doc_type:` 줄) | 컬럼·키 이름으로 값 매핑, 값 표기 통일, 날짜 변환, 본문 구성, LLM 으로 필드 생성 | 원하는 값이 컬럼·키·CSS selector로 바로 잡히지 않고 본문 속 규칙으로 찾아야 할 때                  |
-| 1-1 | yaml 의 `python:` 블록(Python 추출기)                                                                      | 본문에서 정규식 등 규칙으로 값 추출(`kind: document` 전용)           | 입력 구조 자체를 바꿔야 하거나, doc\_type 별로 공통 옵션을 바꿔야 하거나, 기본 변환기에 없는 값 변환이 필요할 때 |
-| 2   | `processor.py`(훅 메소드·`CONFIG_BY_DOC_TYPE`·값 변환기)                                                     | 입력 구조 변환, doc\_type 별 옵션, 사이트 전용 값 변환, 청크 수정        | 훅으로도 처리할 수 없을 때(새 입력 형식, 처리 순서 변경 등)                                   |
-| 3   | 담당자 요청                                                                                               | 훅 추가 또는 전처리기 처리 코드(`processing/core/`) 수정           | —                                                                      |
+| 단계  | 수정 대상                                            | 이 단계에서 처리하는 것                                       | 다음 단계로 넘어가는 기준                                        |
+| --- | ------------------------------------------------ | --------------------------------------------------- | ----------------------------------------------------- |
+| 1   | `custom_field_<doc_type>.yaml` 작성 + 등록           | 컬럼·키 이름으로 값 매핑, 값 표기 통일, 날짜 변환, 본문 구성, LLM 으로 필드 생성 | 원하는 값이 컬럼·키·CSS selector로 바로 잡히지 않고 본문 속 규칙으로 찾아야 할 때 |
+| 2   | `processor.py`(훅 메소드·`CONFIG_BY_DOC_TYPE`·값 변환기) | 입력 구조 변환, doc\_type 별 옵션, 사이트 전용 값 변환, 청크 수정        | 훅으로도 처리할 수 없을 때(새 입력 형식, 처리 순서 변경 등)                  |
+| 3   | 담당자 요청                                           | 훅 추가 또는 전처리기 처리 코드(`processing/core/`) 수정           | —                                                     |
 
-
-`processing/core/` 아래 파일은 직접 고치지 않습니다. 릴리스 갱신 때 덮어써지므로 3단계는 담당자에게 요청합니다([부록 E](#부록-e-지원-요청)).
-
-**파싱 단계 체크리스트**
-
-- [ ] 입력 형태를 보고 `kind`를 정했습니다([1.1](#11-입력-형태에-맞는-kind-선택))
-- [ ] 템플릿을 복사해 `custom_field_<doc_type>.yaml`을 만들고 `schema: v2`를 남겼습니다([1.3](#13-custom_field-yaml-작성))
-- [ ] `alias`가 실제 원본의 컬럼·키 이름과 일치합니다
-- [ ] 검색에 쓸 값을 `body`에 넣었습니다(메타데이터에만 있는 값은 embedding 에 들어가지 않습니다)
-- [ ] doc_type을 등록했습니다(규칙 파일의 `doc_type:` 줄, [1.5](#15-doc_type-등록))
-- [ ] 규칙으로 찾을 값이 있으면 `python:` 블록을 추가했습니다([1.6](#16-python-추출기))
-
-**청킹 단계 체크리스트**
-
-- [ ] 파일 하나가 `BIZ_ID` 하나이고 여러 청크로 나뉘는 유형이면 `validation.by_doc_type`에 `action: fail`을 추가했습니다([2.2](#22-doc_type별-검증-설정))
-- [ ] 청킹 호출에도 `params.doc_type`이 넘어오는지 담당자에게 확인했습니다([2.1](#21-청킹-단계-수정이-필요한-경우))
-- [ ] 두 config.yaml 의 `output.table_format`이 같은 값입니다([2.4](#24-청킹-configyaml-옵션))
-
-**결과 확인 체크리스트**
-
-청크가 생성되었다는 사실만으로는 검증이 끝나지 않습니다. `alias`가 입력 표기와 어긋나면 값만 비고 오류는 나지 않습니다.
-
-- [ ] `params`에 `{"error_policy": "strict"}`를 넣어 실행했습니다(기본 `lenient`는 보강 단계 오류를 경고만 남기고 건너뜁니다. LLM 호출 실패는 모니모 설정 `defaults.llm_call_failure: fail` 이 이미 실패로 처리합니다)
-- [ ] 건수가 입력 건수에서 필터·필수값·빈 본문 제외·병합을 반영한 예상 건수와 같습니다
-- [ ] 필드 값이 샘플의 기대값과 같고, 청크마다 필드가 실렸으며 `meta: false` 필드는 빠졌습니다
-- [ ] 청크 본문에 필요한 값과 항목명이 있고, 로그에 `WARNING` 줄이 없습니다
-
-오류 없이 값이 비는 경우는 [3장](#3-문제-해결)에 있습니다. 1·2단계에서 고친 파일은 다음 릴리스에도 유지되도록 담당자에게 전달합니다.
 
 ---
 
-## 1. 파싱 단계: doc_type 추가
+## 1. 파싱 단계: 문서 유형 추가
 
-### 1.1 입력 형태에 맞는 kind 선택
+### 1.1 입력 형태에 맞는 yaml 템플릿 선택
 
-`custom_field_<doc_type>.yaml`의 `source.kind`는 원본이 어떤 구조인지를 정합니다. 모니모의 입력은 아래 6가지 형태 중 하나입니다.
+원본이 어떤 구조인지에 따라 yaml 템플릿을선택 합니다. yaml 템플릿은 문서의 필드추출 규칙을 쉽게 작성할 수 있도록 가이드를 포함하고 있습니다. 아래 6가지 형태 중 하나를 선택할 수 있습니다.
 
 
-| 입력 형태                             | `kind`                             | 모니모 doc\_type                                   | 예시                                     |
-| --------------------------------- | ---------------------------------- | ----------------------------------------------- | -------------------------------------- |
-| 엑셀 한 행 = 한 건                      | `rows`                             | menu, term                                      | [예시 A](#예시-a-엑셀-행-term)                |
-| JSON 배열의 요소 하나 = 한 건              | `records`                          | faq, cs\_slf, cs\_sss, cs\_hpp, monimo\_event   | [예시 B](#예시-b-json-레코드-배열-cs_slf)       |
-| 구분자로 나뉜 텍스트 한 줄 = 한 건             | `records` + `source.pre.delimited` | cs\_ssf(`.dtms`, `|@|`), stock\_insight(`.txt`) | [예시 C](#예시-c-구분자-텍스트-cs_ssf)           |
-| 대상 하나를 설명하는 중첩 JSON               | `sections`                         | product\_hpp                                    | [예시 D](#예시-d-중첩-json-product_hpp)      |
-| 마크다운 문서 + front matter            | `document`                         | product\_slf, product\_ssf                      | [예시 E](#예시-e-마크다운-문서-product_slf)      |
-| 값 위치를 CSS selector로 지정할 수 있는 HTML | `html`                             | monimo\_news(JSON 안의 HTML)                      | [예시 F](#예시-f-json-안의-html-monimo_news) |
+| 입력 형태                             | `yaml template` | 문서 유형(doc\_type)                                                                         | 예시                                     |
+| --------------------------------- | --------------- | ---------------------------------------------------------------------------------------- | -------------------------------------- |
+| 엑셀, csv 한 행 = 한 건                 | `rows`          | 매뉴(menu), 용어사전(term)                                                                     | [예시 A](#예시-a-엑셀-행-용어사전)                |
+| JSON 배열의 요소 하나 = 한 건              | `records`       | FAQ(faq), 고객센터\_생명(cs\_slf), 고객센터\_증권(cs\_sss), 고객센터\_카드(cs\_hpp), 모니모이벤트(monimo\_event) | [예시 B](#예시-b-json-레코드-배열-고객센터_생명)       |
+| 구분자로 항목을 구분한 텍스트 한 줄 = 한 건        | `records`       | 고객센터\_화재(cs\_ssf), AI챠트뷰(stock\_insight)                                                 | [예시 C](#예시-c-구분자-텍스트-고객센터_화재)           |
+| 비정형 JSON (항목구조의 일관성이 없음)          | `sections`      | 상품설명\_카드(product\_hpp)                                                                   | [예시 D](#예시-d-중첩-json-상품설명_카드)      |
+| 마크다운 문서 + front matter            | `document`      | 상품설명\_생명(product\_slf), 상품설명\_화재(product\_ssf)                                           | [예시 E](#예시-e-마크다운-문서-상품설명_생명)      |
+| 값 위치를 CSS selector로 지정할 수 있는 HTML | `html`          | 관심소식(monimo\_news)                                                                       | [예시 F](#예시-f-json-안의-html-관심소식) |
 
 
 `rows`·`records`는 기본적으로 한 건이 청크 하나가 되고, `sections`·`document`·`html`은 문서 하나가 여러 청크로 나뉘며 추출한 값이 모든 청크에 실립니다.
 
-doc_type 의 역할은 다음과 같습니다.
 
-- 파싱 요청의 `params.doc_type`과 같은 doc_type으로 등록된(규칙 파일의 `doc_type:` 줄) `custom_field_*.yaml`이 적용됩니다.
-- 파싱 등록과 청킹 검증 설정은 비교할 때 대소문자와 앞뒤 공백을 무시합니다(`"Term "`과 `term`은 같고 `terms`는 다릅니다). 청킹 `processor.py`의 `CONFIG_BY_DOC_TYPE`은 받은 문자열 그대로 비교하므로, 파싱·청킹 호출에는 모두 공백 없는 소문자 doc_type 을 씁니다.
-- 등록되지 않은 doc_type 으로 요청하면 파싱이 실패합니다(모니모 설정 `defaults.unknown_doc_type: fail`).
+
+아래표는 yaml 에 설정할 숙지해야 할 주요 블록에 대한 설명입니다
+
+
+| 블록        | 하는 일                                                                                    |
+| --------- | --------------------------------------------------------------------------------------- |
+| `source`  | 입력 구조(`kind`), 레코드 배열 위치(`records_at`), 섹션(`sections`·`ignore_keys`), 포맷 전처리(`pre`)     |
+| `fields`  | 필드마다 값을 얻는 방법(`alias`·`select`·`const`·`default`)과 후처리(`values`·`transform`·`template`) |
+| `require` | 이 필드가 비면 그 건을 건너뜁니다                                                                     |
+| `body`    | 청크 본문 구성(`fields`·`labels`), 긴 본문 분할(`split`), 청크마다 반복할 값(`repeat`)·첫 청크에만 넣을 값(`once`) |
+| `llm`     | 원본에 없는 필드를 LLM 으로 만듭니다(`out` 출력 필드, `in` 입력 필드)                                         |
+
 
 ### 1.2 입력 형태별 예시
 
-아래 예시는 모니모 실제 설정에서 핵심만 남겨 줄인 것입니다. 실제 파일에는 필드와 옵션이 더 있습니다.
+아래 예시는 이해를 돕기 위해서 실제 설정된 파일의 내용을 가져온 것입니다. 작성방식 이해를 도울 수 있도록 핵심부분만 옮겨 왔습니다.
 
-#### 예시 A. 엑셀 행 (term)
+#### 예시 A. 엑셀 행 (용어사전)
 
 입력(엑셀 시트, 첫 행이 헤더):
 
@@ -145,7 +121,7 @@ body:
 
 결과: 행 하나가 청크 하나가 되고, 본문은 `용어: 해지  환급금` / `설명: 보험계약을 중도에…` 두 줄입니다. 메타데이터는 `TERM_NORM="해지 환급금"`, `GROUP_C=SLF`, `SRC_LAST_MOD_DT=20260601`, `BIZ_ID=SLF_0001`입니다.
 
-#### 예시 B. JSON 레코드 배열 (cs_slf)
+#### 예시 B. JSON 레코드 배열 (고객센터_생명)
 
 입력:
 
@@ -177,7 +153,7 @@ body:
 
 결과: 레코드 하나가 청크 하나가 되고, 본문은 `문의유형: 보험` / `제목: 보험금 청구는…` / `내용: 1) 청구서를…`입니다. 날짜 값이 없으면 `SRC_LAST_MOD_DT=0`입니다. 답변이 길면 여러 청크로 나뉘고, 나뉜 청크마다 문의유형·제목 줄이 반복됩니다.
 
-#### 예시 C. 구분자 텍스트 (cs_ssf)
+#### 예시 C. 구분자 텍스트 (고객센터_화재)
 
 입력(`.dtms`, 한 줄이 한 건이며 `|@|`로 칸을 나눔):
 
@@ -212,7 +188,7 @@ body:
 
 결과: `BIZ_ID=SSF_CS_…`(16자리 hash)가 만들어지고, 내용 칸의 HTML 표는 `to_text`로 마크다운 표가 됩니다.
 
-#### 예시 D. 중첩 JSON (product_hpp)
+#### 예시 D. 중첩 JSON (상품설명_카드)
 
 입력(파일 하나가 카드 상품 하나):
 
@@ -239,11 +215,11 @@ body:
   labels: {PRODUCT_C: 상품코드, PRODUCT_NM: 상품명}
 ```
 
-`mpo`는 다른 카드(추천 상품)의 정보이므로 `ignore_keys`로 제외합니다. 제외하지 않으면 추천 상품 정보도 이 상품의 `BIZ_ID`가 붙은 청크로 만들어집니다(위 샘플에서 8건이 10건으로 늘어납니다).
+`mpo`는 다른 카드(추천 상품)의 정보이므로 `ignore_keys`로 제외합니다. 제외하지 않으면 추천 상품 정보도 이 상품의 `BIZ_ID`가 붙은 청크로 만들어집니다
 
-결과: 섹션마다 요소가 하나씩(위 샘플 기준 8건) 만들어지고, 각 본문은 `[혜택 상세] 0.5%~3% 빅포인트 적립` / `상품코드: AAP1344` / `상품명: 새마을금고 삼성카드 7` / 섹션 내용 순서입니다. `sections`에 적지 않은 나머지 키(예: `cardSlogan`)는 `개요` 섹션으로 모이고, 모든 요소에 `BIZ_ID=1202631`, `GROUP_C=HPP`가 실립니다. 실제 설정은 여기에 연회비(`FEE`)를 만드는 `llm` 블록을 더 둡니다.
+결과: 섹션마다 요소가 하나씩(위 샘플 기준 8건) 만들어지고, 각 본문은 `[혜택 상세] 0.5%~3% 빅포인트 적립` / `상품코드: AAP1344` / `상품명: 새마을금고 삼성카드 7` / 섹션 내용 순서입니다. `sections`에 적지 않은 나머지 키(예: `cardSlogan`)는 `개요` 섹션으로 모이고, 모든 요소에 `BIZ_ID=1202631`, `GROUP_C=HPP`가 실립니다. 
 
-#### 예시 E. 마크다운 문서 (product_slf)
+#### 예시 E. 마크다운 문서 (상품설명_생명)
 
 입력:
 
@@ -278,7 +254,7 @@ body:
 
 결과: 모든 청크(샘플 기준 7건)에 `PRODUCT_NM="삼성 s교통상해보험(2501)(무배당)"`, `created_date=20260112`, `BIZ_ID=SLF_PROD_…`(16자리 hash)가 실립니다. `출시일: 20260112` 줄은 첫 청크의 `HEADER:` 줄 바로 다음에만 들어가고, front matter 는 본문에서 빠집니다.
 
-#### 예시 F. JSON 안의 HTML (monimo_news)
+#### 예시 F. JSON 안의 HTML (관심소식)
 
 입력(파일명 `TD00008415_d_5199.html.json`, `content` 키에 HTML):
 
@@ -306,41 +282,9 @@ body:
   labels: {CATEGORY: 카테고리, CUSTOM_TITLE: 제목}
 ```
 
-결과: 샘플은 청크 2건이 되고, 첫 청크만 `카테고리: 이슈산책` / `제목: 계산대 없는 무인가게, 누가 열고 누가 찾을까요?`로 시작합니다(이 샘플에는 섹션 경로가 없습니다. 섹션 경로가 있으면 두 줄은 `HEADER:` 줄 바로 다음에 붙습니다). 모든 청크에 `BIZ_ID=TD00008415`, `CATEGORY=이슈산책`, `GROUP_C=IFP`가 실립니다.
+결과: 샘플은 청크 2건이 되고, 첫 청크만 `카테고리: 이슈산책` / `제목: 계산대 없는 무인가게, 누가 열고 누가 찾을까요?`로 시작합니다. 모든 청크에 `BIZ_ID=TD00008415`, `CATEGORY=이슈산책`, `GROUP_C=IFP`가 실립니다.
 
-### 1.3 custom_field yaml 작성
-
-빈 파일에서 시작하지 말고 템플릿을 복사합니다. 템플릿에는 항목마다 `[필수]`/`[선택]` 표시와 설명, 흔한 실수가 주석으로 들어 있습니다.
-
-전처리기 스튜디오 파싱 단계의 yaml 편집에서 `custom_field_<doc_type>.yaml` 파일을 새로 만들고, `kind`에 맞는 템플릿(`resource/templates/` 폴더) 내용을 붙여 넣은 뒤 [1.2](#12-입력-형태별-예시)의 예시처럼 쓰지 않는 항목을 지우고 실제 컬럼·키 이름으로 채웁니다.
-
-
-| `kind`     | 템플릿                                   | 참고할 모니모 설정                                                                            |
-| ---------- | ------------------------------------- | ------------------------------------------------------------------------------------- |
-| `rows`     | `custom_field_TEMPLATE_rows.yaml`     | `custom_field_menu.yaml`, `custom_field_term.yaml`                                    |
-| `records`  | `custom_field_TEMPLATE_records.yaml`  | `custom_field_faq.yaml`, `custom_field_monimo_event.yaml`, `custom_field_cs_ssf.yaml` |
-| `sections` | `custom_field_TEMPLATE_sections.yaml` | `custom_field_product_hpp.yaml`                                                       |
-| `document` | `custom_field_TEMPLATE_document.yaml` | `custom_field_product_slf.yaml`, `custom_field_product_ssf.yaml`                      |
-| `html`     | `custom_field_TEMPLATE_html.yaml`     | `custom_field_monimo_news.yaml`                                                       |
-
-
-
-파일 최상위에 `schema: v2` 한 줄이 반드시 있어야 합니다. 이 줄이 없으면 전처리기가 기동하지 않습니다. 지원하지 않는 키도 대부분 기동 실패로 처리하며, 경고만 남기는 예외는 [부록 A.1](#a1-설정-키와-지원-범위)에 있습니다.
-
-
-| 블록        | 하는 일                                                                                    |
-| --------- | --------------------------------------------------------------------------------------- |
-| `source`  | 입력 구조(`kind`), 레코드 배열 위치(`records_at`), 섹션(`sections`·`ignore_keys`), 포맷 전처리(`pre`)     |
-| `fields`  | 필드마다 값을 얻는 방법(`alias`·`select`·`const`·`default`)과 후처리(`values`·`transform`·`template`) |
-| `require` | 이 필드가 비면 그 건을 건너뜁니다                                                                     |
-| `body`    | 청크 본문 구성(`fields`·`labels`), 긴 본문 분할(`split`), 청크마다 반복할 값(`repeat`)·첫 청크에만 넣을 값(`once`) |
-| `llm`     | 원본에 없는 필드를 LLM 으로 만듭니다(`out` 출력 필드, `in` 입력 필드)                                         |
-| `python`  | Python 함수로 값을 추출합니다(`kind: document` 전용, [1.6](#16-python-추출기))                         |
-
-
-`kind` 별로 쓸 수 있는 키와 변환기 목록은 [부록 A](#부록-a-custom_fields-설정-레퍼런스)에 있습니다.
-
-### 1.4 자주 사용하는 설정
+### 1.3 자주 사용하는 설정
 
 **1. 컬럼·키 이름이 원본마다 다를 때** — `alias`에 원본에서 쓰는 이름을 모두 적습니다.
 
@@ -355,7 +299,7 @@ body:
   VALID_TO: {alias: [종료일], transform: {name: date_int, on_error: 99991231}}
 ```
 
-**3. 회사명·코드 표기 통일과 고정값** — `values`는 여러 표기를 표준 코드 하나로 모으고, `const`는 원본 값과 관계없이 고정값을 넣습니다.
+**3. 회사명·코드 표기 통일과 고정값** — `values`는 여러 표기를 표준 코드로 정의하고 매핑된 표현을 출력합니다. `const`는 고정값으로 출력할 때 사용합니다.
 
 ```yaml
   GROUP_C:
@@ -364,7 +308,7 @@ body:
   SALE_STATUS: {const: SALE}
 ```
 
-**4. 원본에 ID 가 없을 때** — 여러 필드를 `template`으로 이어 `hash`를 만들거나(cs_ssf), 파일명(`$file`)에서 뽑습니다(cs_hpp, monimo_news).
+**4. 원본에 ID 가 없을 때** — 여러 필드를 `template`으로 이어 `hash`를 만들거나 파일명(`$file`)에서 뽑습니다
 
 ```yaml
   BIZ_ID:
@@ -383,11 +327,11 @@ body:
   repeat: [CS_CTGR_L1, CUSTOM_TITLE]
 ```
 
-원본에 없는 필드를 LLM 으로 만들 때는 `llm` 블록을 씁니다(예: `custom_field_product_hpp.yaml`의 연회비 `FEE`). 작성법은 [부록 A](#부록-a-custom_fields-설정-레퍼런스)를 봅니다.
+원본에 없는 필드를 LLM 으로 만들 때는 `llm` 블록을 사용합니다(예: `상품설명서_카드`의 연회비 `FEE`). 작성법은 [부록 A](#부록-a-custom_fields-설정-레퍼런스)를 확인하세요.
 
-### 1.5 doc_type 등록
+### 1.4 문서 유형(doc_type) 등록
 
-규칙 파일 최상위(`schema: v2` 줄 아래)의 `doc_type: <이름>` 한 줄이 등록입니다. 전처리기 스튜디오의 doc_type 추가도 이 줄을 적어 등록하며, `config.yaml`은 고치지 않습니다.
+스튜디오에서 문서유형을 추가하면 규칙 파일 최상위(`schema: v2` 줄 아래)의 `doc_type: <이름>` 가 등록되어 있습니다. 이 부분은 임의로 수정하지 않습니다.
 
 ```yaml
 # activities/parse/custom_field_notice.yaml
@@ -397,62 +341,12 @@ source:
   kind: records
 ```
 
-- 쓰지 않을 유형은 규칙 파일을 지웁니다. 모니모 설정은 `defaults.unknown_doc_type: fail` 이므로 등록되지 않은 doc_type 으로 요청하면 파싱이 실패합니다. 유형을 뺄 때는 그 doc_type 을 보내는 적재 workflow 설정 변경을 담당자에게 요청합니다.
-- `config.yaml`의 `enrichment`에 `- custom_fields:` 항목을 적으면 activity 실행이 설정 오류로 실패합니다.
-- 같은 doc_type 을 규칙 파일 여러 개가 등록하면 모두 적용됩니다.
-- 다른 doc_type을 복사해 추가한 규칙 파일은 원본과 같은 필드를 추출하므로 새 문서에 맞게 고칩니다([1.3](#13-custom_field-yaml-작성)).
+### 1.5 processor.py 수정이 필요한 경우
 
-### 1.6 Python 추출기
-
-yaml 은 "어느 컬럼·키의 값을 어느 필드에 넣을지"를 적는 곳입니다. 본문 속 `계약번호: AB-123`처럼 규칙으로 찾아야 하는 값은 LLM 대신 짧은 Python 함수로 찾는 편이 빠르고 정확하며 호출 비용도 들지 않습니다.
-
-만드는 것은 두 가지입니다.
-
-1. Python 파일 — 본문 text 를 받아 `{필드: 값}` dict 를 돌려주는 함수
-2. yaml 의 `python:` 블록 — 파일(`file`), 함수 이름(`callable`, 기본값 `extract`), 결과로 받을 필드(`out`)
-
-```yaml
-# activities/parse/custom_field_contract.yaml
-schema: v2
-source:
-  kind: document
-python:
-  file: contract_extract.py      # 이 yaml 과 같은 폴더
-  callable: extract
-  out: [CONTRACT_NO, AMOUNT]
-fields:
-  AMOUNT: {transform: [to_int]}  # 반환값도 다른 필드처럼 transform 을 거침
-```
-
-```python
-# activities/parse/contract_extract.py
-import re
-
-CONTRACT = re.compile(r"계약번호[:\s]*([A-Z0-9-]+)")
-AMOUNT = re.compile(r"계약금액[:\s]*([0-9,]+)\s*원")
+yaml로 처리할 수 없을 때 파싱 단계의 `processor.py`를 수정해서 처리할 수 있습니다. 수정 가능한 위치는 세 군데입니다.
 
 
-def extract(text, document=None, output_fields=None, **kwargs):
-    contract = CONTRACT.search(text or "")
-    amount = AMOUNT.search(text or "")
-    return {
-        "CONTRACT_NO": contract.group(1) if contract else None,
-        "AMOUNT": amount.group(1) if amount else None,   # "1,250,000" -> to_int 가 1250000 으로 변환
-    }
-```
-
-- `def extract(text)`처럼 `text` 하나만 받아도 됩니다. `kwargs`에는 요청 파라미터(doc_type 등)가 들어옵니다. 사내 API 를 조회하려면 `async def`로 작성합니다.
-- `kind: document` 에서만 쓸 수 있고 `llm` 블록, 그리고 front matter 키나 파일명(`$file`)을 가리키는 `alias`와 함께 쓸 수 없습니다. 등록은 [1.5](#15-doc_type-등록)와 같습니다.
-- 파일이 없거나 함수 이름이 틀리면 전처리기가 기동하지 않습니다.
-
-사이트 전용 값 변환기는 [1.7](#17-processorpy-수정이-필요한-경우), LLM 응답을 직접 해석하는 파서는 [부록 B](#부록-b-processorpy-확장-지점)를 봅니다.
-
-### 1.7 processor.py 수정이 필요한 경우
-
-yaml 과 Python 추출기로 처리할 수 없을 때 파싱 단계의 `activities/parse/processor.py`를 고칩니다. 고치는 위치는 세 곳입니다.
-
-
-| 상황                           | 고치는 위치                                                       | 예                                  |
+| 상황                           | 수정 위치                                                         | 예                                  |
 | ---------------------------- | ------------------------------------------------------------ | ---------------------------------- |
 | 원본 구조가 yaml 이 기대하는 구조와 다릅니다  | `edit_input(ext, doc_type, data, work_dir=None, **kwargs)` 훅 | 목록과 상세가 다른 키로 나뉜 JSON 을 레코드 배열로 합침 |
 | 특정 doc\_type 에서만 공통 옵션을 바꿉니다 | `CONFIG_BY_DOC_TYPE`                                         | 표가 없는 유형만 표 설명 LLM 호출을 끔           |
@@ -470,34 +364,34 @@ class DocumentProcessor(ParserCore):
     }
 ```
 
-등록한 변환기는 yaml 에서 `transform: [won_to_int]`처럼 이름으로 부릅니다. `edit_input`은 `doc_type`으로 대상을 제한하고, 수정할 것이 없으면 받은 `data`를 그대로 반환합니다.
+등록한 변환기는 yaml 에서 `transform: [won_to_int]`처럼 이름으로 부릅니다. `edit_input`은 `doc_type`으로 대상을 제한하고, 수정할 내용이 없으면 인자로 전달받은 `data`를 그대로 반환합니다.
 
-processor.py 로 할 수 없는 것도 있습니다. 새 입력 형식의 파서 추가, 처리 순서 변경, `processing/core/`의 동작 변경은 담당자에게 요청합니다([0.2](#02-doc_type-추가-작업-순서)의 3단계). 훅 메소드 전체 목록과 시그니처, 반환 규칙은 [부록 B](#부록-b-processorpy-확장-지점)에 있습니다.
+processor.py 로 할 수 없는 새 입력 형식의 파서 추가, 처리 순서 변경, `processing/core/`의 동작 변경은 담당자에게 요청합니다([0.2](#02-문서-유형-추가-작업-순서)의 3단계). 훅 메소드 전체 목록과 시그니처, 반환 규칙은 [부록 B](#부록-b-processorpy-확장-지점)에 있습니다.
 
-### 1.8 파싱 config.yaml 옵션
-
-`activities/parse/config.yaml`에 값이 적힌 옵션입니다. "바꿀 때"에 재적재로 표시한 옵션은 바꾸면 이미 적재한 문서를 다시 적재해야 결과가 맞춰집니다.
+### 1.6 파싱 옵션 (config.yaml)
 
 
-| 옵션                                                       | 하는 일                                      | 모니모 값           | 바꿀 때                                                                                  |
-| -------------------------------------------------------- | ----------------------------------------- | --------------- | ------------------------------------------------------------------------------------- |
-| `defaults.unknown_doc_type`                              | 등록되지 않은 doc\_type 요청을 어떻게 처리할지            | `fail`          | `warn`이면 경고만 남기고 일반 문서로 파싱합니다. 모니모는 `fail`을 유지합니다                                     |
-| `defaults.llm_call_failure`                              | LLM·VLM 호출이 실패했을 때 어떻게 처리할지               | `fail`          | `warn`이면 경고만 남기고 그 결과 없이 계속합니다. 모니모는 LLM 결과가 빠진 문서를 적재하지 않도록 `fail`을 유지합니다 |
-| `defaults.log_level`                                     | 로그 상세도. `5`=DEBUG \~ `1`=CRITICAL, `0`=끄기 | `4`             | 문제를 조사할 때만 `5`로 올립니다                                                                  |
-| `enrichment`의 `table_text_description.enable`            | 텍스트 표에 검색용 설명을 LLM 으로 만들지                 | `true`          | 끄면 표 설명이 청크에서 빠집니다. 재적재                                                               |
-| `table_text_description.model_preset`                    | 표 설명에 쓸 모델 이름(`model_presets.yaml`의 키)    | `default`       | 모델 연결은 [부록 A.7](#a7-모델-서빙-연결-설정)을 봅니다                                                    |
-| `table_text_description.model_context_tokens` · `max_tokens` | 모델의 입력 한도와 응답 길이 상한(토큰). 한 번에 담는 표 개수를 정합니다 | `40000` · `4000` | 모델이 바뀌면 그 모델의 한도에 맞춥니다. `max_tokens`는 서빙의 출력 상한 이하로 둡니다 |
-| `table_text_description.prompt_template_file` | 표 설명 프롬프트 파일(이 폴더 기준) | `prompt_table_text_description_rag.md` | 비우면 표 설명을 건너뜁니다. 재적재 |
-| `table_text_description.rag.retrieval_context_max_chars` | 표 설명 본문의 최대 글자 수                          | `200`           | 늘리면 설명이 길어지고 LLM 호출이 늘어납니다. 재적재                                                       |
-| `table_text_description.rag.key_fact_limit`              | 표에서 뽑을 핵심 사실 개수                           | `2`             | 위와 같습니다. 재적재                                                                          |
-| `table_text_description.rag.key_fact_max_chars` | 핵심 사실 1개의 최대 글자 수 | `120` | 위와 같습니다. 재적재 |
-| `layout.layout_model_type`                               | 페이지 구조를 찾는 모델                             | `genos_layout`  | `docling_layout`은 서버 없이 동작하지만 품질이 다릅니다                                                |
-| `layout.genos_layout.*` | layout 서버 호출 옵션(`model_preset`·`page_batch_size`·`timeout` 등) | `layout` · `128` · `3600` 등 | `page_batch_size`를 늘리면 빨라지지만 서버 부하가 커집니다. 페이지가 시간 초과로 구조만 받으면 `timeout`을 늘립니다 |
-| `output.format`                                          | 파싱 결과 형식                                  | `docling`       | 청킹 단계 입력용이므로 바꾸지 않습니다                                                                 |
-| `output.table_format`                                    | 레코드 단위 문서의 표를 글로 쓰는 형식                    | `markdown`      | 청킹 config.yaml 의 같은 키와 같은 값으로 둡니다. 바꾸면 표가 든 레코드의 hash `BIZ_ID`(예: cs\_ssf)가 바뀝니다. 재적재 |
+| 옵션                                                           | 설명                                                            | 모니모 값                                  | 설정정보                                                                                  |
+| ------------------------------------------------------------ | ------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------- |
+| `defaults.unknown_doc_type`                                  | 등록되지 않은 doc\_type 요청을 처리하는 방식                                 | `fail`                                 | `warn`이면 경고만 남기고 일반 문서로 파싱합니다. `fail`을 유지합니다                                          |
+| `defaults.llm_call_failure`                                  | LLM·VLM 호출이 실패했을 때 처리하는 방식                                    | `fail`                                 | `warn`이면 경고만 남기고 그 결과 없이 계속합니다. LLM 결과가 빠진 문서를 적재하지 않도록 `fail`을 유지합니다                 |
+| `defaults.log_level`                                         | 로그 상세도. `5`=DEBUG \~ `1`=CRITICAL, `0`=끄기                     | `4`                                    | 디버깅 시에만 `5`로 올립니다                                                                     |
+| `enrichment`의 `table_text_description.enable`                | LLM을 사용한 텍스트 표에 검색용 설명 추가 유무                                  | `true`                                 | 끄면 표 설명이 청크에서 제외됩니다.                                                                  |
+| `table_text_description.model_preset`                        | 표 설명에 쓸 모델 이름(`model_presets.yaml`의 키)                        | `default`                              | 모델 연결은 [부록 A.7](#a7-모델-서빙-연결-설정)을 봅니다                                                 |
+| `table_text_description.model_context_tokens` · `max_tokens` | 모델의 입력 한도와 응답 길이 상한(토큰). 한 번에 담는 표 개수를 정합니다                   | `40000` · `4000`                       | 모델이 변경되면 그 모델의 한도에 맞춥니다. `max_tokens`는 서빙의 출력 상한 이하로 설정합니다.                           |
+| `table_text_description.prompt_template_file`                | 표 설명 프롬프트 파일(이 폴더 기준)                                         | `prompt_table_text_description_rag.md` | 값을 비우면 표 설명을 건너뜁니다.                                                                |
+| `table_text_description.rag.retrieval_context_max_chars`     | 표 설명 본문의 최대 글자 수                                              | `200`                                  | 값을 늘리면 설명이 길어지고 LLM 호출이 늘어납니다.                                                        |
+| `table_text_description.rag.key_fact_limit`                  | 표에서 추출할 핵심 사실 개수                                              | `2`                                    | 위와 같습니다.                                                                              |
+| `table_text_description.rag.key_fact_max_chars`              | 핵심 사실 1개의 최대 글자 수                                             | `120`                                  | 위와 같습니다.                                                                              |
+| `layout.layout_model_type`                                   | 페이지 구조를 찾는 모델                                                 | `genos_layout`                         |                                                                                       |
+| `layout.genos_layout.*`                                      | layout 서버 호출 옵션(`model_preset`·`page_batch_size`·`timeout` 등) | `layout` · `128` · `3600` 등            | `page_batch_size`를 늘리면 빨라지지만 서버 부하가 커집니다. 페이지가 시간 초과로 구조만 받으면 `timeout`을 늘립니다         |
+| `output.format`                                              | 파싱 결과 형식                                                      | `docling`                              | 청킹 단계 입력용이므로 바꾸지 않습니다                                                                 |
+| `formats.extension_aliases`                                  | 비표준 확장자를 다른 형식으로 처리                                           | `.parsed`→`.md`, `.dtms`→`.json`       | 새 확장자의 원본이 들어오면 처리할 형식의 확장자를 추가합니다                                                      |
+| `formats.verify_extension` · `verify_table_markup`           | 확장자와 실제 형식이 다르거나 표 HTML 이 깨진 파일의 처리 중단 여부                  | `true` · `true`                        | 중단 사유 코드는 각각 `PARSE_D014` · `PARSE_D015`입니다                                              |
+| `output.table_format`                                        | 레코드 단위 문서의 표를 글로 쓰는 형식                                        | `markdown`                             | 청킹 config.yaml 의 같은 키와 같은 값으로 둡니다. 바꾸면 표가 든 레코드의 hash `BIZ_ID`(예: cs\_ssf)가 바뀝니다. 재적재 |
 
 
-- 표에 없는 옵션(`formats`, `ocr`, `pdf_output`, 그 밖의 `enrichment` 항목 등)은 config.yaml 에 주석으로만 있으며 코드 기본값으로 동작합니다. 바꿀 때는 그 주석을 풀고 값을 고칩니다.
+- 표에 없는 옵션(`ocr`, `pdf_output`, 그 밖의 `enrichment` 항목 등)은 config.yaml 에 주석으로만 있으며 코드 기본값으로 동작합니다. 변경할 때는 그 주석을 풀고 값을 수정합니다.
 - 일부 값은 요청마다 activity 인자의 `params`로 바꿀 수 있으며 config.yaml 보다 우선합니다(예: `{"table_text_desc": 0}`은 그 요청만 표 설명을 끔). 쓸 수 있는 키는 [부록 A.6](#a6-params와-activity-인자)에 있습니다.
 - 프롬프트는 `activities/parse/prompt_*.md` 파일에 있고 config.yaml 의 `prompt_template_file`이 파일명으로 부릅니다. 적은 파일이 없거나 비어 있으면 기동이 실패합니다.
 
@@ -510,18 +404,18 @@ processor.py 로 할 수 없는 것도 있습니다. 새 입력 형식의 파서
 대부분의 doc_type 은 청킹 단계를 수정하지 않아도 됩니다. 본문 구성(`body`)처럼 유형별 청크 동작은 파싱 단계의 custom_field yaml 에 적고, 그 결과가 청킹 단계로 넘어오기 때문입니다.
 
 
-| 상황                                                       | 할 일                                              | 절                                 |
-| -------------------------------------------------------- | ------------------------------------------------ | --------------------------------- |
-| 공통 검증과 기본 청킹으로 충분하고, 유형별 차이를 custom\_field yaml 로 표현했습니다 | 수정하지 않습니다                                        | —                                 |
-| 한 문서를 여러 청크로 나누는 유형이라 일부 청크만 빠지면 내용이 끊깁니다                | `validation.by_doc_type`에 `action: fail` 추가          | [2.2](#22-doc_type별-검증-설정)        |
-| 청크를 유형별로 다르게 고쳐야 합니다(본문 교체, 일부 제외, 필드 추가)                | 청킹 `processor.py` 수정                             | [2.3](#23-processorpy-수정이-필요한-경우) |
+| 상황                                                       | 할 일                                         | 절                                 |
+| -------------------------------------------------------- | ------------------------------------------- | --------------------------------- |
+| 공통 검증과 기본 청킹으로 충분하고, 유형별 차이를 custom\_field yaml 로 표현했습니다 | 수정하지 않습니다                                   | —                                 |
+| 한 문서를 여러 청크로 나누는 유형이라 일부 청크만 빠지면 내용이 끊깁니다                | `validation.by_doc_type`에 `action: fail` 추가 | [2.2](#22-문서-유형별-검증-설정)        |
+| 청크를 유형별로 다르게 수정해야 합니다(본문 교체, 일부 제외, 필드 추가)                | 청킹 `processor.py` 수정                        | [2.3](#23-processorpy-수정이-필요한-경우) |
 
 
 청킹 단계는 doc_type 을 파싱 결과에서 가져오지 않고 청킹 호출의 `params.doc_type` 에서만 읽습니다. 따라서 `by_doc_type`과 청킹 `processor.py`의 `CONFIG_BY_DOC_TYPE`은 청킹 호출에도 doc_type 이 넘어올 때만 적용됩니다. 적재 workflow 가 청킹 호출에 doc_type 을 넘기는지는 담당자에게 확인합니다.
 
-### 2.2 doc_type별 검증 설정
+### 2.2 문서 유형별 검증 설정
 
-청킹 단계는 내용이 없거나, 너무 짧거나, 같은 말이 반복되거나, 문자가 깨진 청크를 검사합니다. 처리 방식은 세 가지입니다: `report`(기록만), `drop`(걸린 청크만 적재에서 뺌), `fail`(문서 전체 실패). 모니모 실제 설정은 다음과 같습니다.
+청킹 단계는 내용이 없거나, 너무 짧거나, 같은 말이 반복되거나, 문자가 깨진 청크를 검사합니다. 처리 방식은 세 가지입니다: `report`(기록만), `drop`(걸린 청크만 적재에서 제외), `fail`(문서 전체 실패). 모니모 실제 설정은 다음과 같습니다.
 
 ```yaml
 # activities/chunk/config.yaml
@@ -539,52 +433,52 @@ chunking:
       monimo_news: {action: fail}
 ```
 
-- `action`은 기본 검사(내용 없음·너무 짧음·같은 말 반복·깨진 문자)에 걸린 청크의 처리입니다. 모니모는 걸린 청크만 뺍니다(`drop`).
+- `action`은 기본 검사(내용 없음·너무 짧음·같은 말 반복·깨진 문자)에 걸린 청크의 처리입니다. 모니모는 걸린 청크만 제외합니다(`drop`).
 - `checks`는 검사별 처리이며 `action`과 문서 유형보다 앞섭니다. 값은 `disabled`(검사 안 함)·`report`·`drop`·`fail` 중 하나입니다.
   - `char_stutter`: 같은 글자가 겹쳐 반복되는 깨짐(`무무무무배배배배`). 제목 줄을 포함해 보고, 문서 유형과 상관없이 문서를 실패로 처리합니다.
   - `foreign_script`: 한국어·영어가 아닌 문자가 섞인 깨짐(`保険나이`). 실제 표본이 없어 처음에는 기록만 합니다. 처리를 중단하려면 `fail`로 바꿉니다.
 - `by_doc_type`의 `action: fail`은 걸린 청크가 하나라도 있으면 그 문서 전체를 실패로 처리합니다. 파일 하나가 `BIZ_ID` 하나이고 여러 청크로 나뉘는 유형(상품설명서, 관심소식)에 넣습니다. 일부만 적재되어 내용이 끊기는 것을 막습니다.
-- 목록에 없는 doc_type(menu·term·faq·cs\_*·monimo_event·stock_insight)은 공통 값을 쓰며, 걸린 청크만 빠집니다. 레코드 하나가 청크 하나인 유형은 이 동작이 맞습니다.
-- 한 청크가 여러 검사에 걸리면 `fail` > `drop` > `report` 순으로 무거운 처리를 따릅니다.
-- `by_doc_type`에서 덮어쓸 수 있는 키: `action`, `checks`, `limits`, `max_chars`. 판정 기준 숫자(`limits`)는 [청킹 매뉴얼](chunking_processor.md#판정-기준값)을 봅니다.
+- 목록에 없는 doc_type(menu·term·faq·cs\_*·monimo_event·stock_insight)은 공통 값을 쓰며, 걸린 청크만 제외됩니다. 레코드 하나가 청크 하나인 유형은 이 동작이 맞습니다.
+- 한 청크가 여러 검사에 걸리면 `fail` &gt; `drop` &gt; `report` 순으로 무거운 처리를 따릅니다.
+- `by_doc_type`에서 덮어쓸 수 있는 키: `action`, `checks`, `limits`, `max_chars`. 판정 기준 숫자(`limits`)는 [청킹 매뉴얼](chunking_processor.md#판정-기준값)을 확인하세요.
 - 검증 설정은 요청 `params`로 바꿀 수 없고, 값을 잘못 적으면 전처리기가 기동하지 않습니다.
 
 ### 2.3 processor.py 수정이 필요한 경우
 
-청킹 단계의 `activities/chunk/processor.py`에서 고치는 자리는 두 가지입니다.
+청킹 단계의 `activities/chunk/processor.py`에서 수정 가능한 위치는 두 군데입니다.
 
 
-| 고치는 자리                               | 하는 일                                                                                             | 예                                       |
+| 수정 위치                                 | 하는 일                                                                                             | 예                                       |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------ | --------------------------------------- |
 | `CONFIG_BY_DOC_TYPE`                 | doc\_type 별로 청킹 옵션을 바꿉니다                                                                         | `{"faq": {"chunking.chunk_size": 500}}` |
 | `edit_chunk(text, info, **kwargs)` 훅 | 청크마다 불립니다. 문자열을 반환하면 본문 교체, `None`이면 그대로, `tb.DROP`이면 제외합니다. `info["fields"]`에 넣은 값은 청크 필드로 실립니다 | 상담직원용 문구가 든 청크 제외                       |
 
 
-모니모는 현재 청킹 `processor.py`를 고치지 않고 기본 파일을 쓰며, `CONFIG_BY_DOC_TYPE`도 비어 있습니다. `CONFIG_BY_DOC_TYPE`은 청킹 호출에도 doc_type 이 넘어올 때만 적용됩니다([2.1](#21-청킹-단계-수정이-필요한-경우)). `edit_chunk`는 doc_type 유무와 관계없이 호출되므로, 특정 유형만 고치려면 훅 안에서 doc_type 을 확인합니다. 다른 훅과 상세 규칙은 [부록 B](#부록-b-processorpy-확장-지점)를 봅니다.
+모니모는 현재 청킹 `processor.py`를 수정하지 않고 기본 파일을 사용하며, `CONFIG_BY_DOC_TYPE`도 비어 있습니다. `CONFIG_BY_DOC_TYPE`은 청킹 호출에도 doc_type 이 넘어올 때만 적용됩니다([2.1](#21-청킹-단계-수정이-필요한-경우)). `edit_chunk`는 doc_type 유무와 관계없이 호출되므로, 특정 유형만 고치려면 훅 안에서 doc_type 을 확인합니다. 다른 훅과 상세 규칙은 [부록 B](#부록-b-processorpy-확장-지점)를 확인하세요.
 
-### 2.4 청킹 config.yaml 옵션
+### 2.4 청킹 옵션 (config.yaml)
 
 `activities/chunk/config.yaml`의 주요 옵션입니다. "모니모 값"이 `기본값(…)`인 옵션은 config.yaml 에 값이 적혀 있지 않아 코드 기본값으로 동작합니다. "바꿀 때"에 재적재로 표시한 옵션은 청크 본문이나 경계가 바뀌므로 이미 적재한 문서를 다시 적재해야 합니다.
 
 
-| 옵션                                | 하는 일                                                                                                                                             | 모니모 값                                       | 바꿀 때                                          |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- | --------------------------------------------- |
-| `chunking.chunk_size`             | 청크 하나의 최대 글자 수. `0`은 나누지 않음                                                                                                                      | `1500`                                      | 줄이면 청크가 짧아지고 개수가 늘어납니다. 재적재                   |
-| `chunking.min_chunk_size`         | 문서 단위 유형(`document`·`html`·`sections`)의 청크 크기 하한. 양수 `chunk_size`가 이 값보다 작으면 이 값으로 올립니다. `0` 이하는 보정 안 함. 행·레코드 단위 유형(`rows`·`records`)에는 적용되지 않음 | 기본값(`1024`)                              | `chunk_size`를 1024보다 작게 하려면 이 값도 함께 낮춥니다. 재적재 |
-| `chunking.tokenizer_type`         | 문서 단위 유형의 `chunk_size` 단위. `char`=글자 수, `huggingface`=토큰 수. 행·레코드 단위 유형은 항상 글자 수                                                                 | 기본값(`char`)                              | 바꾸면 같은 `chunk_size` 값의 의미가 달라집니다. 재적재         |
-| `chunking.chunk_mode`             | `section`=섹션 단위로 나눔(제목만 있는 조각은 이웃과 합침), `section_merge`=본문이 있는 섹션도 크기까지 이어 합치고 큰 섹션은 나눔, `character`=섹션을 무시하고 글자 수로 채워 자름(`HEADER:` 줄 없음) | 기본값(`section`) | 재적재                                           |
-| `chunking.character.chunk_overlap` | `chunk_mode`가 `character`일 때 이웃 청크가 겹치는 글자 수. 음수이면 기동 실패, `chunk_size` 이상이면 0 | 기본값(`0`) | 늘리면 중복 본문이 늘어납니다. 재적재 |
-| `chunking.table_as_chunk`         | 표를 본문과 섞지 않고 별도 청크로 만들지. `character`에서는 쓰지 않음                                                                                                                          | `false`                                     | 재적재                                           |
-| `chunking.include_chunk_header`   | 청크 맨 앞에 `HEADER: <섹션 경로>` 줄을 붙일지. `character`에서는 붙지 않음                                                                                                                 | 기본값(`true`)                               | 끄면 검색 때 섹션 문맥이 사라집니다. 재적재                     |
-| `chunking.text_cleanup.mode`      | `safe`=깨진 한글·보이지 않는 문자·특수 공백 정리, `off`=정리 안 함                                                                                                    | `safe`                                      | 재적재                                           |
-| `chunking.text_cleanup.rules`     | `safe` 일 때 추가로 적용할 정규식 규칙(`line` 줄 삭제, `find`/`replace` 치환, `chunk` 청크 삭제)                                                                       | 장식용 글머리표 삭제 1건                              | 규칙을 더하면 청크 본문이 바뀝니다. 재적재                      |
-| `chunking.validation.enable`      | 이상 청크 검증을 할지                                                                                                                                     | `true`                                      | —                                             |
-| `chunking.validation.action`      | 기본 검사에 걸린 청크의 처리. `report`=기록만, `drop`=그 청크를 적재에서 뺌, `fail`=문서 전체 실패                                                                         | `drop`                                      | —                                             |
-| `chunking.validation.checks`      | 검사별 처리(`disabled`·`report`·`drop`·`fail`). `action`·문서 유형보다 앞섬                                                                                | `char_stutter: fail`, `foreign_script: report` | `foreign_script`를 중단으로 바꿀 때 `fail`로 고칩니다     |
-| `chunking.validation.by_doc_type` | doc\_type 별로 검증 값을 덮어씀                                                                                                                           | 상품설명서 3종·monimo\_news 에 `action: fail`      | [2.2](#22-doc_type별-검증-설정)                    |
-| `chunking.validation.max_chars`   | 청크 글자 수 상한. 넘은 청크는 버리지 않고 기록만 함. 적지 않으면 검사 안 함                                                                                                   | 적지 않음                                     | embedding 모델 입력 한도보다 조금 낮게 둡니다                |
-| `output.table_format`             | 청크 본문에 표를 넣는 형식(`html`·`markdown`·`auto`)                                                                                                        | `markdown`                                  | 파싱 config.yaml 의 같은 키와 같은 값으로 둡니다. 재적재        |
-| `output.table_row_serialization`  | 병합 셀이 있는 표 뒤에 `컬럼=값 | 컬럼=값` 행 문장을 덧붙일지                                                                                                           | `true`                                      | 재적재                                           |
+| 옵션                                 | 하는 일                                                                                                                                             | 모니모 값                                          | 바꿀 때                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- | --------------------------------------------- |
+| `chunking.chunk_size`              | 청크 하나의 최대 글자 수. `0`은 나누지 않음                                                                                                                      | `1500`                                         | 줄이면 청크가 짧아지고 개수가 늘어납니다. 재적재                   |
+| `chunking.min_chunk_size`          | 문서 단위 유형(`document`·`html`·`sections`)의 청크 크기 하한. 양수 `chunk_size`가 이 값보다 작으면 이 값으로 올립니다. `0` 이하는 보정 안 함. 행·레코드 단위 유형(`rows`·`records`)에는 적용되지 않음 | 기본값(`1024`)                                    | `chunk_size`를 1024보다 작게 하려면 이 값도 함께 낮춥니다. 재적재 |
+| `chunking.tokenizer_type`          | 문서 단위 유형의 `chunk_size` 단위. `char`=글자 수, `huggingface`=토큰 수. 행·레코드 단위 유형은 항상 글자 수                                                                 | 기본값(`char`)                                    | 바꾸면 같은 `chunk_size` 값의 의미가 달라집니다. 재적재         |
+| `chunking.chunk_mode`              | `section`=섹션 단위로 나눔(제목만 있는 조각은 이웃과 합침), `section_merge`=본문이 있는 섹션도 크기까지 이어 합치고 큰 섹션은 나눔, `character`=섹션을 무시하고 글자 수로 채워 자름(`HEADER:` 줄 없음)        | `section`                                      | 재적재                                           |
+| `chunking.character.chunk_overlap` | `chunk_mode`가 `character`일 때 이웃 청크가 겹치는 글자 수. 음수이면 기동 실패, `chunk_size` 이상이면 0                                                                    | 기본값(`0`)                                       | 늘리면 중복 본문이 늘어납니다. 재적재                         |
+| `chunking.table_as_chunk`          | 표를 본문과 섞지 않고 별도 청크로 만들지. `character`에서는 쓰지 않음                                                                                                    | `false`                                        | 재적재                                           |
+| `chunking.include_chunk_header`    | 청크 맨 앞에 `HEADER: <섹션 경로>` 줄을 붙일지. `character`에서는 붙지 않음                                                                                           | 기본값(`true`)                                    | 끄면 검색 때 섹션 문맥이 사라집니다. 재적재                     |
+| `chunking.text_cleanup.mode`       | `safe`=깨진 한글·보이지 않는 문자·특수 공백 정리, `off`=정리 안 함                                                                                                    | `safe`                                         | 재적재                                           |
+| `chunking.text_cleanup.rules`      | `safe` 일 때 추가로 적용할 정규식 규칙(`line` 줄 삭제, `find`/`replace` 치환, `chunk` 청크 삭제)                                                                       | 장식용 글머리표 삭제 1건                                 | 규칙을 더하면 청크 본문이 바뀝니다. 재적재                      |
+| `chunking.validation.enable`       | 이상 청크 검증을 할지                                                                                                                                     | `true`                                         | —                                             |
+| `chunking.validation.action`       | 기본 검사에 걸린 청크의 처리. `report`=기록만, `drop`=그 청크를 적재에서 제외, `fail`=문서 전체 실패                                                                             | `drop`                                         | —                                             |
+| `chunking.validation.checks`       | 검사별 처리(`disabled`·`report`·`drop`·`fail`). `action`·문서 유형보다 앞섬                                                                                   | `char_stutter: fail`, `foreign_script: report` | `foreign_script`를 중단으로 바꿀 때 `fail`로 고칩니다      |
+| `chunking.validation.by_doc_type`  | doc\_type 별로 검증 값을 덮어씀                                                                                                                           | 상품설명서 3종·monimo\_news 에 `action: fail`         | [2.2](#22-문서-유형별-검증-설정)                    |
+| `chunking.validation.max_chars`    | 청크 글자 수 상한. 넘은 청크는 버리지 않고 기록만 함. 적지 않으면 검사 안 함                                                                                                   | 적지 않음                                          | embedding 모델 입력 한도보다 조금 낮게 둡니다                |
+| `output.table_format`              | 청크 본문에 표를 넣는 형식(`html`·`markdown`·`auto`)                                                                                                        | `markdown`                                     | 파싱 config.yaml 의 같은 키와 같은 값으로 둡니다. 재적재        |
+| `output.table_row_serialization`   | 병합 셀이 있는 표 뒤에 `컬럼=값 \| 컬럼=값` 행 문장을 덧붙일지                                                                                                           | `true`                                         | 재적재                                           |
 
 
 - `chunk_size`·`chunk_mode`·`table_as_chunk`·`include_chunk_header`는 요청 `params`로 온 값이 config.yaml 보다 우선합니다. `character.chunk_overlap`은 요청 `params`의 `character_chunk_overlap`이 우선합니다. `text_cleanup`의 정규식이 잘못되었거나 모르는 키가 있으면 요청 때가 아니라 기동 때 실패합니다.
@@ -597,39 +491,39 @@ chunking:
 못하거나 결과가 예상과 다른 경우입니다.
 
 
-| 증상                                                                  | 원인과 조치                                                                                                                                  |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `doc_type=… 에 맞는 custom_fields 등록이 없습니다` (`PARSE_P002`)             | 규칙 파일 맨 위의 `doc_type:` 이 없거나 doc\_type 문자열이 다릅니다. 기본 제공 설정은 `defaults.unknown_doc_type: fail`이라 재시도 없이 실패합니다. 메시지에 나온 설정 파일을 고칩니다       |
-| 필드 없이 `doc_type`만 붙거나 metadata가 비어 있음                               | `unknown_doc_type: warn`에서 일치하는 등록이 없어 doc\_type 설정 없이 일반 문서로 처리되었습니다                                                                   |
-| 청킹의 doc\_type별 검증·설정이 적용되지 않음                                       | 청킹 호출에 `doc_type`이 없습니다. 스튜디오 단건 실행에서는 청킹 단계에도 doc_type이 지정되었는지 확인하고, 적재 workflow는 담당자에게 확인합니다([2.1](#21-청킹-단계-수정이-필요한-경우))                       |
-| `… custom_fields config 없음: …`                                      | `config_file`은 파싱 `config.yaml`과 같은 폴더 기준입니다. 파일명만 적습니다                                                                                 |
-| 특정 필드만 계속 `null`                                                    | `alias`·CSS selector가 입력 표기와 다르거나, `llm`의 `out` 이름과 프롬프트가 내놓는 JSON 키가 다릅니다. `rows`·`records`에서 `require`에 넣지 않은 필드는 경고 없이 `null`이 됩니다   |
-| 엉뚱한 값이 실림                                                           | 같은 이름 key가 얕은 곳과 깊은 곳에 모두 있으면 얕은 쪽이 우선합니다([부록 A.4](#a4-별칭이-값을-찾는-범위))                                                                   |
-| 레코드 일부가 경고 없이 빠짐                                                    | `records_at`은 이름이 맞는 첫 배열만 찾습니다. 여러 부모 아래 나뉜 배열은 `edit_input`에서 합칩니다([부록 B.4](#b4-훅-메소드)). 찾은 값이 객체이면 그 안의 dict 배열과 객체 자체(바로 아래 값만 셈) 중 `alias`가 더 많이 맞는 쪽을 레코드로 씁니다(동점이면 안쪽 배열, 같은 이름의 다른 key는 합치지 않습니다)                                               |
-| 부모 객체의 값이 모든 레코드에서 기본값                                              | `alias`는 레코드 안에서만 찾습니다. `edit_input`에서 부모 값을 레코드에 넣습니다                                                                                  |
-| `body.fields`의 필드가 본문에서 빠짐                                          | `fields`와 `llm` 어디에서도 값을 만들지 않는 필드입니다. `llm`을 주석 처리하고 그 출력 필드를 남긴 경우가 가장 흔합니다                                                           |
-| `values`에 없는 값이 그대로 실림                                              | `values`는 목록에 없는 값을 바꾸지 않고 경고만 남깁니다                                                                                                     |
-| 보강 단계가 실패했는데 activity는 성공                                           | 기본 `error_policy: lenient`입니다. LLM 호출 실패는 모니모 설정(`defaults.llm_call_failure: fail`)이 실패로 처리하므로, 성공했다면 빈 응답·응답 해석 실패처럼 호출 실패가 아닌 경우입니다. 검증은 `strict`로 실행합니다([부록 A.6](#a6-params와-activity-인자)) |
-| 모든 레코드가 제외됨                                                         | `skipped N/N records (missing required)` 경고를 확인합니다. 입력 표기가 `alias`와 달라 `require` 필드가 `null`이 되었습니다                                      |
-| `필수 Excel 컬럼 매핑 실패`                                                 | rows의 `require` 필드와 일치하는 컬럼이 없습니다. 메시지의 `available` 목록과 `alias`를 대조합니다. 값만 빈 행은 제외만 됩니다                                                 |
-| sections가 0건으로 성공                                                   | `source.on_missing: skip`이면 필수값이 없을 때 경고 후 0건을 반환합니다(기본 `error`는 실패)                                                                    |
-| 본문이 빈 레코드가 빠짐                                                       | 정상입니다. 빈 vector 적재를 막기 위해 경고와 함께 제외합니다                                                                                                  |
-| 청크 수가 예상보다 적음                                                       | 청크 검증(`action: drop`)에서 제외되었습니다. 결과 요약의 `chunk_validation`과 로그의 `[chunk_validation]`을 확인합니다([2.2](#22-doc_type별-검증-설정))                 |
-| 청크가 1개만 나오거나 합쳐지지 않음                                                | `chunk_size: 0`은 병합·분할을 끄는 값입니다. 충분히 큰 양수를 쓰고, 필요하면 `chunk_mode: section_merge`을 지정합니다                                                     |
-| xlsx가 행별로 나뉘지 않음, `doc_type`도 붙지 않음                                 | 일치하는 매핑이 없어 일반 표로 처리되었습니다. 등록과 `alias`를 확인합니다                                                                                           |
-| `등록되지 않은 transforms 변환기: …` · `… 에 쓸 수 없는 인자입니다: …`                 | 기본 제공 11종([부록 A.2](#a2-transform-11종))과 `tb.register_transform`으로 등록한 것만 씁니다([부록 B.5](#b5-값-변환기와-llm-응답-파서)). 인자는 메시지의 `쓸 수 있는 인자`와 대조합니다 |
-| `… 의 DocumentProcessor 는 ParserCore 를 상속해야 합니다` (청킹은 `ChunkerCore`) | `processor.py`의 클래스 이름이나 부모 클래스를 바꿨습니다. 되돌립니다                                                                                           |
-| `파서 결과에 document/elements 가 없습니다`                                   | 파싱 `edit_output`이 `document` 또는 `elements`를 지웠습니다                                                                                       |
-| 파싱 결과가 Docling 문서가 아니라 `elements`임                                  | `elements` 목록으로 반환되는 정상 결과일 수 있습니다. 적용된 매핑과 `output.format`을 확인합니다([부록 C.1](#c1-파싱-결과-형식))                                              |
-| 모델 연결 오류로 실패                                                        | 모델 서빙 주소나 키가 실행 환경과 맞지 않습니다([부록 A.7](#a7-모델-서빙-연결-설정))                                                                                     |
+| 증상                                                                  | 원인과 조치                                                                                                                                                                                                    |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `doc_type=… parsing 중단: custom_fields 등록 없음` (`PARSE_P002`)             | 요청한 doc\_type 을 최상위 `doc_type:` 에 적은 규칙 파일이 없습니다. 모니모 설정은 `defaults.unknown_doc_type: fail`이라 재시도 없이 실패합니다. 스튜디오에 그 문서 유형이 추가되어 있는지, 요청의 doc\_type 이 그 이름과 같은지 확인하세요([1.4](#14-문서-유형doc_type-등록))                       |
+| 필드 없이 `doc_type`만 붙거나 metadata가 비어 있음                               | `unknown_doc_type: warn`에서 일치하는 등록이 없어 doc\_type 설정 없이 일반 문서로 처리되었습니다                                                                                                                                     |
+| 청킹의 doc\_type별 검증·설정이 적용되지 않음                                       | 청킹 호출에 `doc_type`이 없습니다. 스튜디오 단건 실행에서는 청킹 단계에도 doc\_type이 지정되었는지 확인하고, 적재 workflow는 담당자에게 확인합니다([2.1](#21-청킹-단계-수정이-필요한-경우))                                                                              |
+| 특정 필드만 계속 `null`                                                    | `alias`·CSS selector가 입력 표기와 다르거나, `llm`의 `out` 이름과 프롬프트가 내놓는 JSON 키가 다릅니다. `rows`·`records`에서 `require`에 넣지 않은 필드는 경고 없이 `null`이 됩니다                                                                     |
+| 엉뚱한 값이 실림                                                           | 같은 이름 key가 얕은 곳과 깊은 곳에 모두 있으면 얕은 쪽이 우선합니다([부록 A.4](#a4-별칭이-값을-찾는-범위))                                                                                                                                     |
+| 레코드 일부가 경고 없이 빠짐                                                    | `records_at`은 이름이 맞는 첫 배열만 찾습니다. 여러 부모 아래 나뉜 배열은 `edit_input`에서 합칩니다([부록 B.4](#b4-훅-메소드)). 찾은 값이 객체이면 그 안의 dict 배열과 객체 자체(바로 아래 값만 셈) 중 `alias`가 더 많이 맞는 쪽을 레코드로 씁니다(동점이면 안쪽 배열, 같은 이름의 다른 key는 합치지 않습니다) |
+| 부모 객체의 값이 모든 레코드에서 기본값                                              | `alias`는 레코드 안에서만 찾습니다. `edit_input`에서 부모 값을 레코드에 넣습니다                                                                                                                                                    |
+| `body.fields`의 필드가 본문에서 빠짐                                          | `fields`와 `llm` 어디에서도 값을 만들지 않는 필드입니다. `llm`을 주석 처리하고 그 출력 필드를 남긴 경우가 가장 흔합니다                                                                                                                             |
+| `values`에 없는 값이 그대로 실림                                              | `values`는 목록에 없는 값을 바꾸지 않고 경고만 남깁니다                                                                                                                                                                       |
+| 보강 단계가 실패했는데 activity는 성공                                           | 기본 `error_policy: lenient`입니다. LLM 호출 실패는 모니모 설정(`defaults.llm_call_failure: fail`)이 실패로 처리하므로, 성공했다면 빈 응답·응답 해석 실패처럼 호출 실패가 아닌 경우입니다. 검증은 `strict`로 실행합니다([부록 A.6](#a6-params와-activity-인자))             |
+| 모든 레코드가 제외됨                                                         | `skipped N/N records (missing required)` 경고를 확인합니다. 입력 표기가 `alias`와 달라 `require` 필드가 `null`이 되었습니다                                                                                                        |
+| `필수 Excel 컬럼 매핑 실패`                                                 | rows의 `require` 필드와 일치하는 컬럼이 없습니다. 메시지의 `available` 목록과 `alias`를 대조합니다. 값만 빈 행은 제외만 됩니다                                                                                                                   |
+| sections가 0건으로 성공                                                   | `source.on_missing: skip`이면 필수값이 없을 때 경고 후 0건을 반환합니다(기본 `error`는 실패)                                                                                                                                      |
+| 본문이 빈 레코드가 빠짐                                                       | 정상입니다. 빈 vector 적재를 막기 위해 경고와 함께 제외합니다                                                                                                                                                                    |
+| 청크 수가 예상보다 적음                                                       | 청크 검증(`action: drop`)에서 제외되었습니다. 결과 요약의 `chunk_validation`과 로그의 `[chunk_validation]`을 확인합니다([2.2](#22-문서-유형별-검증-설정))                                                                                   |
+| 청크가 1개만 나오거나 합쳐지지 않음                                                | `chunk_size: 0`은 병합·분할을 끄는 값입니다. 충분히 큰 양수를 쓰고, 필요하면 `chunk_mode: section_merge`를 지정합니다                                                                                                                    |
+| xlsx가 행별로 나뉘지 않음, `doc_type`도 붙지 않음                                 | 일치하는 매핑이 없어 일반 표로 처리되었습니다. 등록과 `alias`를 확인합니다                                                                                                                                                             |
+| `등록되지 않은 transform 변환기: …` · `… 에 쓸 수 없는 인자: …`                       | 기본 제공 11종([부록 A.2](#a2-transform-11종))과 `tb.register_transform`으로 등록한 것만 씁니다([부록 B.5](#b5-값-변환기와-llm-응답-파서)). 인자는 메시지의 `쓸 수 있는 인자`와 대조합니다                                                                 |
+| `… 의 DocumentProcessor 는 ParserCore 를 상속해야 함` (청킹은 `ChunkerCore`)   | `processor.py`의 클래스 이름이나 부모 클래스를 바꿨습니다. 되돌립니다                                                                                                                                                             |
+| `parser 결과 형식 오류: document/elements 없음`                              | 파싱 `edit_output`이 `document` 또는 `elements`를 지웠습니다                                                                                                                                                         |
+| 파싱 결과가 Docling 문서가 아니라 `elements`임                                  | `elements` 목록으로 반환되는 정상 결과일 수 있습니다. 적용된 매핑과 `output.format`을 확인합니다([부록 C.1](#c1-파싱-결과-형식))                                                                                                                |
+| 모델 연결 오류로 실패                                                        | 모델 서빙 주소나 키가 실행 환경과 맞지 않습니다([부록 A.7](#a7-모델-서빙-연결-설정))                                                                                                                                                    |
 
 
 ---
 
 ## 부록 A. custom_fields 설정 레퍼런스
 
-custom_field yaml의 키별 지원 범위입니다. 작성 방법은 [1.3](#13-custom_field-yaml-작성)과
-[1.4](#14-자주-사용하는-설정)에, 세부 옵션은 `resource/templates/custom_field_TEMPLATE_*.yaml` 주석에 있습니다.
+custom_field yaml의 키별 지원 범위입니다. 작성 방법은 [1.2](#12-입력-형태별-예시)와
+[1.3](#13-자주-사용하는-설정)에, 세부 옵션은 yaml 템플릿(`resource/templates/custom_field_TEMPLATE_*.yaml`)의 주석에 있습니다.
+표의 열(rows·records·sections·document·html)은 yaml 템플릿 이름이자 `source.kind` 값입니다.
 ✔ = 지원, ✗ = 적으면 기동 실패, ⚠ = 기동은 되지만 무시되거나 일부만 동작합니다.
 
 ### A.1 설정 키와 지원 범위
@@ -637,10 +531,11 @@ custom_field yaml의 키별 지원 범위입니다. 작성 방법은 [1.3](#13-c
 
 | 기능                                                  | 설정 키                                                                               | rows      | records   | sections | document                      | html         |
 | --------------------------------------------------- | ---------------------------------------------------------------------------------- | :---------: | :---------: | :--------: | :-----------------------------: | :------------: |
-| 별칭                                                  | `alias`                                                                            | ✔         | ✔         | ✔        | ✔³                            | ✗ (`select`) |
-| 파일명에서 가져오기                                          | `alias: [$file]`                                                                   | ✗         | ✔         | ✗        | ✔³                            | ✔            |
+| 별칭                                                  | `alias`                                                                            | ✔         | ✔         | ✔        | ✔                             | ✗ (`select`) |
+| 파일명에서 가져오기                                          | `alias: [$file]`                                                                   | ✗         | ✔         | ✗        | ✔                             | ✔            |
 | 반복 key 전부 수집                                        | `collect`                                                                          | ✗         | ✔         | ✗        | ✗                             | ✗            |
 | 상수 · 기본값 · 값 표기 통일 · 값 변환 · 필드 결합 · JSON 묶기 · 메타 제외 | `const` · `default` · `values` · `transform` · `template` · `pack` · `meta: false` | ✔         | ✔         | ✔        | ✔                             | ✔            |
+| 계산식                                                 | `compute` · `round` · `digits`                                                     | ✔         | ✔         | ✔        | ✔                             | ✔            |
 | 객체를 값으로 받기                                          | `raw`                                                                              | ✗         | ✔         | ✔ 루트만    | ✗                             | ✗            |
 | 순번 매기기                                              | `seq`                                                                              | ✔         | ✔         | ✗        | ✗                             | ✗            |
 | 본문 구성 필드                                            | `body.fields`                                                                      | ✔ 선택      | ✔ 필수      | ⚠¹       | ✗                             | ✗            |
@@ -659,17 +554,17 @@ custom_field yaml의 키별 지원 범위입니다. 작성 방법은 [1.3](#13-c
 | 구분자 텍스트 원천                                          | `source.pre.delimited`                                                             | ⚠ 무시      | ✔         | ⚠ 무시     | ⚠ 무시                          | ⚠ 무시         |
 | 필수값(빈 값 제외)                                         | `require.fields`                                                                   | ✔ 건별      | ✔ 건별      | ✔ 문서 전체  | ✗                             | ✗            |
 | 값 기반 제외                                             | `filter`                                                                           | ✔         | ✔         | ✗        | ✗                             | ✗            |
-| 목록 값 줄이기                                           | `keep`                                                                             | ✔         | ✔         | ✗        | ✗                             | ✗            |
-| 필드별 LLM 생성                                          | `llm:`                                                                             | ✔ 행별      | ✔ 레코드별    | ✔ 문서 1회  | ✔ 문서 1회(Python 추출기와 함께 사용 불가) | ✗            |
+| 목록 값 줄이기                                            | `keep`                                                                             | ✔         | ✔         | ✗        | ✗                             | ✗            |
+| 필드별 LLM 생성                                          | `llm:`                                                                             | ✔ 행별      | ✔ 레코드별    | ✔ 문서 1회  | ✔ 문서 1회 | ✗            |
 | doc\_type별 표 설명 덮어쓰기                                | `table_text_description`                                                           | ✔         | ✔         | ✔        | ✔                             | ✔            |
 
 
 ¹ sections의 `body.fields`는 공통 필드를 청크 접두에 실을지 정하는 스위치이며, 본문은 트리 순회로 만들어집니다.
 ² sections는 긴 본문을 항상 분할하고 접두도 자동으로 만들므로 이 키를 적으면 기동에 실패합니다.
-³ document에서 `python:` 블록([1.6](#16-python-추출기))을 둔 설정에는 `alias`·`alias: [$file]`을 함께 쓸 수 없습니다(기동 실패). Python 추출기를 쓰지 않는 document 설정에서만 지원합니다.
 
 - rows·records의 `body.fields`·`body.repeat` 값이 JSON·HTML이면 본문에는 평문으로 실립니다. 청크 메타(적재 컬럼)에도 평문이 필요하면 `transform: to_text`를 지정합니다.
 - HTML 필드는 `select: ".title"`처럼 CSS selector를 지정하고, 속성값은 `attr: href`를 함께 씁니다. JSON 안에 HTML이 있으면 `source.pre.json`이 필요합니다.
+- `compute`는 다른 필드 값으로 숫자를 계산합니다(`compute: "DISCOUNT_AMT * 100 / PRICE_AMT"`, `round: floor`). 문법·반올림·`null` 규칙은 `parser_processor.md`의 계산식 절을 확인하세요.
 - `meta: false`인데 어디에도 쓰이지 않는 필드는 경고만 남깁니다. `table_text_description` 블록의 오기입도 경고만 남깁니다.
 - `extractor` 키는 적지 않습니다. `source.kind`가 정하며, 적은 값이 어긋나면 원인을 찾기 어려운 기동 실패가 납니다.
 - `enrichment.toc.doc_type`(`normal` / `law`)은 목차 추출 방식 옵션이며 custom_fields의 doc_type과 무관합니다.
@@ -692,19 +587,19 @@ custom_field yaml의 키별 지원 범위입니다. 작성 방법은 [1.3](#13-c
 여러 개를 이어 붙일 수 있으며, 인자가 있으면 `{name: ...}` 형태로 적습니다. 잘못된 이름·인자·정규식은 기동할 때 실패합니다.
 
 
-| 이름              | 인자                                                 | 동작                                                                          |
-| --------------- | -------------------------------------------------- | --------------------------------------------------------------------------- |
-| `date_int`      | `on_error` 기본 `0`                                  | 날짜 텍스트를 `YYYYMMDD` 정수로 바꿉니다. `26.07.01`·`20260713`·`260701`도 받습니다. 빈 값은 `0` |
-| `normalize`     | —                                                  | NFKC, 양끝 공백 제거, 연속 공백 축약, casefold(중복 판정용)                                  |
-| `regex_sub`     | `pattern` 필수, `repl` 기본 `""`                       | 정규식 치환(`"18,000원"` → `"18000"`)                                             |
-| `regex_extract` | `pattern` 필수, `group` 기본 `1`, `on_error` 기본 `null` | 정규식 추출. 캡처 그룹이 없으면 `group: 0`                                               |
-| `hash`          | `length` 기본 `16`, `prefix` 기본 `""`                 | SHA-1 16진 코드                                                                |
-| `to_int`        | `on_error` 기본 `null`                               | 정수로 변환. 쉼표·단위는 무시하고, 소수(`1.5`)나 숫자가 둘 이상(`3~5개`)이면 `on_error`               |
-| `percent`       | —                                                  | `"분자/분모"`를 백분율 정수(내림)로 바꿉니다(`"10600/25000"` → `42`). `template`으로 결합한 값에 겁니다. 분모가 0이면 `null` |
-| `unique`        | —                                                  | 목록에서 같은 값을 지웁니다. 처음 나온 순서를 유지하고, 목록이 아니면 그대로 둡니다(`["A", "B", "A"]` → `["A", "B"]`) |
-| `truncate`      | `length` 필수, `suffix` 기본 `""`                      | 길이 자르기(적재 컬럼 길이 맞춤)                                                         |
-| `to_text`       | —                                                  | JSON/HTML/평문을 자동 판별해 평문으로 바꿉니다                                              |
-| `to_json`       | `on_scalar`(`wrap`/`drop`), `key` 기본 `value`       | 유효한 JSON 문자열로 맞춥니다. 체인 맨 뒤에 두며 `body.*`·`pack`과 함께 쓸 수 없습니다                 |
+| 이름              | 인자                                                 | 동작                                                                                           |
+| --------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `date_int`      | `on_error` 기본 `0`                                  | 날짜 텍스트를 `YYYYMMDD` 정수로 바꿉니다. `26.07.01`·`20260713`·`260701`도 받습니다. 빈 값은 `0`                  |
+| `normalize`     | —                                                  | NFKC, 양끝 공백 제거, 연속 공백 축약, casefold(중복 판정용)                                                   |
+| `regex_sub`     | `pattern` 필수, `repl` 기본 `""`                       | 정규식 치환(`"18,000원"` → `"18000"`)                                                              |
+| `regex_extract` | `pattern` 필수, `group` 기본 `1`, `on_error` 기본 `null` | 정규식 추출. 캡처 그룹이 없으면 `group: 0`                                                                |
+| `hash`          | `length` 기본 `16`, `prefix` 기본 `""`                 | SHA-1 16진 코드                                                                                 |
+| `to_int`        | `on_error` 기본 `null`                               | 정수로 변환. 쉼표·단위는 무시하고, 소수(`1.5`)나 숫자가 둘 이상(`3~5개`)이면 `on_error`                                |
+| `percent`       | —                                                  | `"분자/분모"`를 백분율 정수(내림)로 바꿉니다(`"10600/25000"` → `42`). `template`으로 결합한 값에 겁니다. 분모가 0이면 `null`. 새 설정에는 `compute` 권장 |
+| `unique`        | —                                                  | 목록에서 같은 값을 지웁니다. 처음 나온 순서를 유지하고, 목록이 아니면 그대로 둡니다(`["A", "B", "A"]` → `["A", "B"]`)           |
+| `truncate`      | `length` 필수, `suffix` 기본 `""`                      | 길이 자르기(적재 컬럼 길이 맞춤)                                                                          |
+| `to_text`       | —                                                  | JSON/HTML/평문을 자동 판별해 평문으로 바꿉니다                                                               |
+| `to_json`       | `on_scalar`(`wrap`/`drop`), `key` 기본 `value`       | 유효한 JSON 문자열로 맞춥니다. 체인 맨 뒤에 두며 `body.*`·`pack`과 함께 쓸 수 없습니다                                  |
 
 
 `on_error`는 값이 있는데 변환하지 못했을 때 남길 값이며 빈 값에는 적용되지 않습니다.
@@ -803,20 +698,24 @@ llm:
 
 activity 인자는 pipeline 워커가 만들어 보냅니다. 오류 메시지와 결과를 읽을 때 필요합니다.
 
-| activity | 인자(dict 하나) |
-|---|---|
-| parse · `parse_…` | `read_ref`(원본 위치) · `output_ref`(결과 위치) · `source_name`(선택) · `params`(선택) |
+
+| activity          | 인자(dict 하나)                                                                     |
+| ----------------- | ------------------------------------------------------------------------------- |
+| parse · `parse_…` | `read_ref`(원본 위치) · `output_ref`(결과 위치) · `source_name`(선택) · `params`(선택)      |
 | chunk · `chunk_…` | `parsed_ref`(파싱 결과 위치) · `output_ref`(결과 위치) · `source_name`(선택) · `params`(선택) |
+
 
 파싱과 청킹은 별도 호출이므로 `params.doc_type`도 각각 실려야 합니다. 적재 workflow가 청킹 호출에 `doc_type`을 넘기는지는 담당자에게 확인합니다.
 
 `params`는 config.yaml보다 우선하며 그 호출에만 적용됩니다.
 
-| activity | 자주 쓰는 `params` 키 |
-|---|---|
-| parse | `doc_type`, `toc`, `img_desc`, `chart_desc`, `table_desc`, `table_refine`, `table_text_desc`, `ocr_mode`, `doc_summary`, `save_images`, `use_hwp_sdk` |
-| chunk | `doc_type`, `chunk_size`, `chunk_mode`, `include_chunk_header`, `chunk_overlap`, `character_chunk_overlap`, `table_as_chunk`, `export_to_html`, `table_format`, `compact_tables`, `table_row_serialization`, `text_cleanup`, `short_chunk_size` |
-| 공통 | `llm_cache`, `workflow_id`(pipeline 워커가 넣습니다), `error_policy`, `request_deadline` — 동작 조건은 아래 표 |
+
+| activity | 자주 쓰는 `params` 키                                                                                                                                                                                                                                |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| parse    | `doc_type`, `toc`, `img_desc`, `chart_desc`, `table_desc`, `table_refine`, `table_text_desc`, `ocr_mode`, `doc_summary`, `save_images`, `use_hwp_sdk`                                                                                           |
+| chunk    | `doc_type`, `chunk_size`, `chunk_mode`, `include_chunk_header`, `chunk_overlap`, `character_chunk_overlap`, `table_as_chunk`, `export_to_html`, `table_format`, `compact_tables`, `table_row_serialization`, `text_cleanup`, `short_chunk_size` |
+| 공통       | `llm_cache`, `workflow_id`(pipeline 워커가 넣습니다), `error_policy`, `request_deadline` — 동작 조건은 아래 표                                                                                                                                                 |
+
 
 - `chunk_overlap`은 `elements` 형식의 문자 기반 분할에만, `character_chunk_overlap`은 `chunk_mode`가 `character`일 때만 적용됩니다.
 - 0/1 플래그 형태의 키는 `0`/`1`과 `true`/`false`를 모두 받습니다.
@@ -826,32 +725,36 @@ activity 인자는 pipeline 워커가 만들어 보냅니다. 오류 메시지�
 다음 세 키는 동작 조건이 따로 있습니다.
 
 
-| 키                  | 값                    | 동작                                                                                                                                                               |
-| ------------------ | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 키                  | 값                    | 동작                                                                                                                                                                                      |
+| ------------------ | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `error_policy`     | `strict` / `lenient` | 기본 `lenient`. 보강 단계 예외를 `strict`는 실패로, `lenient`는 경고 후 계속 처리합니다. 훅 예외와 파싱 실패에는 적용되지 않습니다. LLM 호출 실패는 모니모 설정 `defaults.llm_call_failure: fail` 이 요청 값과 관계없이 실패로 처리합니다(`lenient` 로 해제 불가) |
-| `request_deadline` | 양수 초                 | 워커와 단건 실행의 처리 시간 제한. 넘기면 `type: timeout`으로 실패합니다(재시도 대상)                                                                                                         |
-| `llm_cache`        | `0` / `1`            | 파싱 단계의 LLM 응답 캐시. 실행 환경에 캐시 저장소가 설정되어 있고 `params.workflow_id`가 함께 전달될 때만 동작하며, 아니면 경고 없이 캐시를 쓰지 않습니다. 사용 가능 여부는 담당자에게 확인합니다 |
+| `request_deadline` | 양수 초                 | 워커와 단건 실행의 처리 시간 제한. 넘기면 `type: timeout`으로 실패합니다(재시도 대상)                                                                                                                                |
+| `llm_cache`        | `0` / `1`            | 파싱 단계의 LLM 응답 캐시. 실행 환경에 캐시 저장소가 설정되어 있고 `params.workflow_id`가 함께 전달될 때만 동작하며, 아니면 경고 없이 캐시를 쓰지 않습니다. 사용 가능 여부는 담당자에게 확인합니다                                                             |
 
 
 ### A.7 모델 서빙 연결 설정
 
 activity 설정은 모델 접속 정보를 `model_preset: <이름>`으로 참조합니다. preset은 다음 세 층을 키 단위로 합쳐 만들며 뒤의 층이 우선합니다.
 
-| 순서 | 층 | 내용 |
-|---|---|---|
-| 1 | `resource/model_presets.yaml` | 표준 preset. 주소·키는 자리표시 값입니다 |
-| 2 | `activities/<이름>/config.yaml`의 `model_presets` | 그 activity만의 조정(예: 시간 제한) |
-| 3 | 실행 환경의 모델 접속 파일 | 모델 접속 실제 값. 담당자가 넣으며 바꿀 키만 적혀 있습니다 |
+
+| 순서  | 층                                              | 내용                                 |
+| --- | ---------------------------------------------- | ---------------------------------- |
+| 1   | `resource/model_presets.yaml`                  | 표준 preset. 주소·키는 자리표시 값입니다         |
+| 2   | `activities/<이름>/config.yaml`의 `model_presets` | 그 activity만의 조정(예: 시간 제한)          |
+| 3   | 실행 환경의 모델 접속 파일                                | 모델 접속 실제 값. 담당자가 넣으며 바꿀 키만 적혀 있습니다 |
+
 
 실제 접속 값은 담당자가 실행 환경에 넣으며, 바꿀 때는 담당자에게 요청합니다. 적용되면 `[model_preset] GENOS_MODEL_PRESETS_FILE 의 모델 preset 적용: <경로>` 로그가 남습니다.
 
-| 용도 | preset 이름 |
-|---|---|
-| 문서 레이아웃 분석 | `layout` (`endpoint`, `api_key`) |
-| 목차·메타데이터·문서 요약·텍스트 표 설명 | `default` |
-| 이미지 설명·이미지 표 설명 / PPT 페이지 설명 | `image` / `page` |
-| OCR | `ocr` (`ocr_endpoint`. 서빙 ID가 아니라 주소) |
-| 음성 인식 / 민감정보 분류 | `whisper` (`url`) / `guardrail` (`url`, `workflow_id`, `api_key`) |
+
+| 용도                           | preset 이름                                                         |
+| ---------------------------- | ----------------------------------------------------------------- |
+| 문서 레이아웃 분석                   | `layout` (`endpoint`, `api_key`)                                  |
+| 목차·메타데이터·문서 요약·텍스트 표 설명      | `default`                                                         |
+| 이미지 설명·이미지 표 설명 / PPT 페이지 설명 | `image` / `page`                                                  |
+| OCR                          | `ocr` (`ocr_endpoint`. 서빙 ID가 아니라 주소)                             |
+| 음성 인식 / 민감정보 분류              | `whisper` (`url`) / `guardrail` (`url`, `workflow_id`, `api_key`) |
+
 
 - 자리표시 값이 남으면 `모델 preset N개(…) 접속 정보가 비어 있음` 경고가 남고 처리는 계속됩니다. 경고에 나온 preset이 모두 사용하지 않는 기능용인지 확인합니다. 없는 preset 이름을 부르면 처리기 준비가 실패합니다.
 - 사용하지 않는 기능은 끕니다. OCR은 기본이 `disable`(config.yaml 에 값 없음)이며 필요한 문서만 `params`의 `ocr_mode: "auto"`나 doc_type별 설정으로 켭니다. enrichment는 각 항목의 `enable: false`로 끕니다. PPT 페이지 설명(`formats.ppt.page_description`)은 기본으로 꺼져 있습니다.
@@ -864,19 +767,19 @@ activity 설정은 모델 접속 정보를 `model_preset: <이름>`으로 참조
 ### B.1 수정 방법 선택
 
 아래 순서대로 검토합니다. 앞 단계로 처리할 수 있는 작업을 코드로 구현하면 릴리스마다 다시 반영해야 합니다.
-단계별 진행 기준은 [0.2](#02-doc_type-추가-작업-순서)에 있습니다.
+단계별 진행 기준은 [0.2](#02-문서-유형-추가-작업-순서)에 있습니다.
 
 
 | 순서  | 수단                                     | 적용 범위                    |
 | --- | -------------------------------------- | ------------------------ |
 | ①   | activity 인자 `params`                   | 그 호출                     |
 | ②   | activity `config.yaml`                 | 모든 문서 공통 동작              |
-| ③   | `custom_field_*.yaml`(`python:` 블록 포함) | 그 doc\_type의 값 추출과 청크 본문 |
+| ③   | `custom_field_*.yaml`                  | 그 doc\_type의 값 추출과 청크 본문 |
 | ④   | `processor.py`                         | 설정으로 표현할 수 없는 처리         |
 | ⑤   | 담당자 요청                                 | 앞의 방법으로 처리할 수 없는 경우      |
 
 
-④까지가 고객 개발자의 수정 범위입니다. `genon/preprocessor/processing/` 아래 처리 코드는 직접 고치지 않고
+④까지가 고객 개발자의 수정 범위입니다. `genon/preprocessor/processing/` 아래 처리 코드는 직접 수정하지 않고
 담당자에게 훅 추가를 요청합니다.
 
 ### B.2 수정 대상 파일
@@ -948,6 +851,8 @@ doc_type만으로 구분할 수 없는 조건은 `config_by_condition(job)`에�
 
 
 
+&nbsp;
+
 
 | 파싱 `edit_input`의 처리 경로 | `ext`와 `data`                        | `work_dir` |
 | ---------------------- | ------------------------------------ | ---------- |
@@ -960,10 +865,10 @@ doc_type만으로 구분할 수 없는 조건은 `config_by_condition(job)`에�
 **공통 규칙**
 
 1. doc_type으로 처리 대상을 제한합니다. 파싱 훅의 `doc_type`은 소문자로 정규화되어 있고, 청킹 훅은 `tb.normalize_doc_type(kwargs.get("doc_type"))`로 비교합니다.
-2. 수정할 것이 없으면 입력을 그대로 반환합니다. 바꿀 때는 새 dict·list·문자열을 반환합니다. 입력 객체를 제자리에서 고쳐 반환하면 반영되지 않을 수 있습니다.
+2. 수정할 것이 없으면 입력을 그대로 반환합니다. 바꿀 때는 새 dict·list·문자열을 반환합니다. 입력 객체를 직접 수정해 반환하면 반영되지 않을 수 있습니다.
 3. 요청 파라미터는 `**kwargs`로 받습니다. 일반 훅에는 `job`이 전달되지 않습니다. `job`은 `config_by_condition(job)`·`edit_document(job, doc)`에서만 쓰며(`job.doc_type`, `job.params`, `job.notes` 등), 요청별 상태를 `self`에 저장하지 않습니다.
 4. 외부 호출은 `async def`와 비동기 클라이언트로 하고, 동기 I/O는 `await asyncio.to_thread(...)`로 실행합니다.
-5. `edit_document`는 enrichment 전에 호출되므로 표 설명 LLM 호출을 줄이려면 여기서 표를 뺍니다. `tb`는 파일 상단에서 import한 toolbox입니다.
+5. `edit_document`는 enrichment 전에 호출되므로 표 설명 LLM 호출을 줄이려면 여기서 표를 제외합니다. `tb`는 파일 상단에서 import한 toolbox입니다.
 
 **예시 — `monimo_event` 입력 구조가 바뀐 두 경우.** 기준 설정은 `source.records_at: eventList`로 레코드를 찾고
 각 필드를 `alias`로 레코드 안에서 찾습니다. 재현용 입력은 `genon/preprocessor/sample_files/drill/`의
@@ -1020,17 +925,16 @@ doc_type만으로 구분할 수 없는 조건은 `config_by_condition(job)`에�
 | `fields`         | 이 청크에만 실을 값                                                           |
 
 
-`text`는 접두와 `HEADER:` 줄이 붙은 뒤의 본문입니다. `edit_output`에서 본문을 고치거나 청크를 지웠다면
-`tb.refresh_stats(vector_metas)`(본문만 고쳤으면 `reindex=False`)로 통계를 다시 맞춥니다.
+`text`는 접두와 `HEADER:` 줄이 붙은 뒤의 본문입니다. `edit_output`에서 본문을 수정하거나 청크를 삭제했다면
+`tb.refresh_stats(vector_metas)`(본문만 수정했으면 `reindex=False`)로 통계를 다시 맞춥니다.
 `source.merge_rows`, `source.ignore_keys`, front matter 값 가져오기처럼 설정으로 제공되는 기능은 훅에서 다시 구현하지 않습니다.
 
 ### B.5 값 변환기와 LLM 응답 파서
 
-LLM이 아닌 방법으로 값을 만드는 `python:` 블록은 [1.6](#16-python-추출기)에 있습니다. 그 밖에 설정에서 이름으로
-부르는 확장 지점이 두 가지 있으며, 참조하는 파일은 `config.yaml`과 같은 폴더 아래에 둡니다.
+설정에서 이름으로 부르는 확장 지점은 두 가지입니다. 참조하는 파일은 `config.yaml`과 같은 폴더에 둡니다.
 
 **값 변환기.** 사이트 전용 값 변환은 `processor.py` 최상위에서 등록하고 yaml의 `transform:`에서 이름으로 부릅니다.
-등록 코드와 yaml 사용 예시는 [1.7](#17-processorpy-수정이-필요한-경우)에 있습니다.
+등록 코드와 yaml 사용 예시는 [1.5](#15-processorpy-수정이-필요한-경우)에 있습니다.
 
 **LLM 응답 파서.** 모델 응답 형태가 달라 직접 처리해야 하면(예: 결과가 `{"result": {...}}`로 감싸여 오면) `llm` 항목 안에 `parser: {type: python, file: response_parser.py, callable: parse}`를
 지정합니다. 함수는 응답 문자열을 받아 dict를 반환합니다.
@@ -1075,7 +979,7 @@ def parse(llm_output, **kwargs):
 | `self`에 요청 상태 저장                                                             | 인스턴스는 워커 프로세스마다 activity당 1개이며 동시 작업이 함께 씁니다                                                                                                            |
 | `genon/preprocessor/processing/` 또는 docling 수정                               | 릴리스 갱신에서 사라지거나(processing) wheel로 설치되어 수정할 수 없습니다(docling)                                                                                              |
 | 파싱 결과 element의 기본 키 삭제·이름 변경                                                 | 청킹이 이 키에 의존합니다                                                                                                                                          |
-| rows·records·sections에서 예약 필드(`title`·`created_date`·`appendix` 등)와 같은 필드 이름 | 설정 로딩에서 거부되거나, 훅에서 넣은 값이 덮어써질 수 있습니다([부록 C.2](#c2-청크-출력-스키마)). document의 front matter를 `created_date`로 매핑하는 것은 지원합니다([예시 E](#예시-e-마크다운-문서-product_slf)) |
+| rows·records·sections에서 예약 필드(`title`·`created_date`·`appendix` 등)와 같은 필드 이름 | 설정 로딩에서 거부되거나, 훅에서 넣은 값이 덮어써질 수 있습니다([부록 C.2](#c2-청크-출력-스키마)). document의 front matter를 `created_date`로 매핑하는 것은 지원합니다([예시 E](#예시-e-마크다운-문서-상품설명_생명)) |
 
 
 훅에서 예외를 발생시키면 그 문서의 파싱 또는 청킹 전체가 실패합니다(`error_policy`는 훅에 적용되지 않습니다).
@@ -1114,9 +1018,9 @@ element의 공통 키는 `{category, content, coordinates, id, page}`이며, 행
 청킹은 입력이 문서 객체 자체이거나 `document`가 객체이면 Docling 문서 형식, 그렇지 않고 `elements`가 목록이면 `elements` 형식으로 처리합니다.
 
 
-| 구분    | Docling 문서 형식                                | 행·레코드형                                    | 그 밖의 `elements` 형식                 |
-| ----- | -------------------------------------------- | ----------------------------------------- | ---------------------------------- |
-| 분할 방식 | 문서 구조 기반 분할·병합. `character`이면 글자 수로 채워 자름 | 기본 1건당 1청크. `body.split`이면 긴 본문 분할        | 문자 기반 분할                           |
+| 구분    | Docling 문서 형식                                                                    | 행·레코드형                                    | 그 밖의 `elements` 형식                 |
+| ----- | -------------------------------------------------------------------------------- | ----------------------------------------- | ---------------------------------- |
+| 분할 방식 | 문서 구조 기반 분할·병합. `character`이면 글자 수로 채워 자름                                        | 기본 1건당 1청크. `body.split`이면 긴 본문 분할        | 문자 기반 분할                           |
 | 관련 설정 | `chunk_size`, `chunk_mode`, `min_chunk_size`, `chunking.character.chunk_overlap` | `body.split`, `body.repeat`, `chunk_size` | `chunking.recursive.chunk_overlap` |
 
 
@@ -1177,23 +1081,23 @@ activity는 결과 JSON을 `output_ref` 위치에 저장하고, 호출한 쪽에
 ## 부록 D. 용어집
 
 
-| 용어                         | 뜻                                                                                                        |
-| -------------------------- | -------------------------------------------------------------------------------------------------------- |
-| 모델 서빙 · 게이트웨이              | LLM·OCR·레이아웃 모델을 API로 제공하는 서비스, 그 호출을 중계하는 진입점                                         |
-| 워커(worker) | activity를 실행하는 프로세스. 적재 흐름을 진행하는 pipeline 워커와 파싱·청킹을 실행하는 전처리기 워커가 있습니다 |
-| workflow                   | 문서 한 건의 파싱 → 청킹 → embedding → 적재 순서를 정하는 실행 단위                                                           |
-| 전처리기 스튜디오 | GenOS 화면에서 activity의 설정·코드를 편집·저장하고 단건 실행하는 도구. 사용 방법은 전처리기 스튜디오 사용 설명서를 봅니다 |
-| activity                   | workflow 안에서 워커가 실행하는 처리 단위(파싱·청킹). `activities/<이름>/` 폴더 하나가 activity 하나입니다                                 |
-| activity 이름                | activity 폴더 이름. 기본 activity는 `parse` · `chunk`, 복제한 activity는 `parse_<이름>` · `chunk_<이름>`                |
-| 복제한 activity               | 기본 activity 폴더를 복사해 만든 activity                                   |
-| `processor.py`             | activity 폴더의 처리기 파일. 진입 클래스는 `DocumentProcessor`이며 확장 지점을 제공합니다                                          |
-| 훅 메소드(hook)                | `processor.py`에서 오버라이드하면 정해진 시점에 호출되는 메소드(`edit_input` · `edit_document` · `edit_chunk` · `edit_output`) |
-| toolbox (`tb`)             | 훅에서 사용할 수 있는 기능 모음. 값 변환기 등록(`tb.register_transform`)과 청크 메타데이터·통계 수정 등에 사용합니다                           |
-| doc\_type                  | activity 인자 `params`의 문서 유형 문자열. parse activity의 규칙 파일에 선언한 `doc_type`과 비교합니다                   |
-| custom\_fields · 필드        | doc\_type별 값 추출 설정(`custom_field_*.yaml`)과 그 `fields`에 선언한 값. 필드는 청크에 실리며, DB 적재는 적재 매핑과 컬럼을 확인합니다       |
-| enrichment                 | 파싱 결과에 필드·요약·설명을 덧붙이는 단계                                                                                 |
-| docling                    | 문서 파싱 엔진. wheel로 설치되어 있어 직접 수정할 수 없습니다                                                                   |
-| element · 청크(chunk)        | 파싱 결과 `elements` 목록의 한 항목, vector DB에 적재하는 텍스트 단위                                                        |
+| 용어                  | 뜻                                                                                                        |
+| ------------------- | -------------------------------------------------------------------------------------------------------- |
+| 모델 서빙 · 게이트웨이       | LLM·OCR·레이아웃 모델을 API로 제공하는 서비스, 그 호출을 중계하는 진입점                                                           |
+| 워커(worker)          | activity를 실행하는 프로세스. 적재 흐름을 진행하는 pipeline 워커와 파싱·청킹을 실행하는 전처리기 워커가 있습니다                                  |
+| workflow            | 문서 한 건의 파싱 → 청킹 → embedding → 적재 순서를 정하는 실행 단위                                                           |
+| 전처리기 스튜디오           | GenOS 화면에서 activity의 설정·코드를 편집·저장하고 단건 실행하는 도구. 사용 방법은 전처리기 스튜디오 사용 설명서를 확인하세요                             |
+| activity            | workflow 안에서 워커가 실행하는 처리 단위(파싱·청킹). `activities/<이름>/` 폴더 하나가 activity 하나입니다                             |
+| activity 이름         | activity 폴더 이름. 기본 activity는 `parse` · `chunk`, 복제한 activity는 `parse_<이름>` · `chunk_<이름>`                |
+| 복제한 activity        | 기본 activity 폴더를 복사해 만든 activity                                                                          |
+| `processor.py`      | activity 폴더의 처리기 파일. 진입 클래스는 `DocumentProcessor`이며 확장 지점을 제공합니다                                          |
+| 훅 메소드(hook)         | `processor.py`에서 오버라이드하면 정해진 시점에 호출되는 메소드(`edit_input` · `edit_document` · `edit_chunk` · `edit_output`) |
+| toolbox (`tb`)      | 훅에서 사용할 수 있는 기능 모음. 값 변환기 등록(`tb.register_transform`)과 청크 메타데이터·통계 수정 등에 사용합니다                           |
+| doc\_type           | activity 인자 `params`의 문서 유형 문자열. parse activity의 규칙 파일에 선언한 `doc_type`과 비교합니다                            |
+| custom\_fields · 필드 | doc\_type별 값 추출 설정(`custom_field_*.yaml`)과 그 `fields`에 선언한 값. 필드는 청크에 실리며, DB 적재는 적재 매핑과 컬럼을 확인합니다       |
+| enrichment          | 파싱 결과에 필드·요약·설명을 덧붙이는 단계                                                                                 |
+| docling             | 문서 파싱 엔진. wheel로 설치되어 있어 직접 수정할 수 없습니다                                                                   |
+| element · 청크(chunk) | 파싱 결과 `elements` 목록의 한 항목, vector DB에 적재하는 텍스트 단위                                                        |
 
 
 ---
@@ -1203,13 +1107,13 @@ activity는 결과 JSON을 `output_ref` 위치에 저장하고, 호출한 쪽에
 다음은 직접 해결할 수 없는 항목입니다. 솔루션 개발자 또는 배포 담당자에게 요청합니다.
 
 
-| 상황                                                               | 요청할 것                         |
-| ---------------------------------------------------------------- | ----------------------------- |
-| 모델 서빙 주소·인증키를 모름 | 접속 정보 확인 또는 권한                |
-| 모델 접속 실제 값(주소·키)을 바꿔야 함 | 실행 환경의 모델 접속 파일 변경([부록 A.7](#a7-모델-서빙-연결-설정)) |
-| 적재 흐름에서 호출할 activity나 `params`(청킹 `doc_type` 포함)를 바꿔야 함          | pipeline workflow 설정 변경       |
-| 스튜디오에서 push한 변경이 적재 결과에 반영되지 않음 | 운영 환경 반영(배포) 요청 |
-| `genon/preprocessor/processing/`을 고쳐야 할 것 같음                     | 훅 추가(고치기 전에 문의)               |
-| `edit_input` 변환으로 처리할 수 없는 새 확장자, 텍스트 패턴 기반 섹션 분할이 필요함           | 처리 경로 추가                      |
-| docling 동작을 바꿔야 함                                                | 엔진 수정                         |
-| 새 Python 패키지가 필요함                                                | 베이스 이미지 의존성 추가                |
+| 상황                                                      | 요청할 것                                         |
+| ------------------------------------------------------- | --------------------------------------------- |
+| 모델 서빙 주소·인증키를 모름                                        | 접속 정보 확인 또는 권한                                |
+| 모델 접속 실제 값(주소·키)을 바꿔야 함                                 | 실행 환경의 모델 접속 파일 변경([부록 A.7](#a7-모델-서빙-연결-설정)) |
+| 적재 흐름에서 호출할 activity나 `params`(청킹 `doc_type` 포함)를 바꿔야 함 | pipeline workflow 설정 변경                       |
+| 스튜디오에서 push한 변경이 적재 결과에 반영되지 않음                         | 운영 환경 반영(배포) 요청                               |
+| `genon/preprocessor/processing/`을 수정해야 할 것 같음           | 훅 추가(수정 전에 문의)                                |
+| `edit_input` 변환으로 처리할 수 없는 새 확장자, 텍스트 패턴 기반 섹션 분할이 필요함  | 처리 경로 추가                                      |
+| docling 동작을 바꿔야 함                                       | 엔진 수정                                         |
+| 새 Python 패키지가 필요함                                       | 베이스 이미지 의존성 추가                                |

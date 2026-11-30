@@ -91,6 +91,7 @@ from .json_records import (
 )
 from genon.preprocessor.processing.common import config_parse as cp
 from genon.preprocessor.processing.common.reason_codes import CodedValueError
+from .field_compute import compile_compute
 from .tabular_custom_fields import (
     CustomFieldsMapperBase,
     apply_pack,
@@ -680,6 +681,7 @@ class SemanticJsonMapper(CustomFieldsMapperBase):
         # 것은 적재 DB 컬럼이 되는 공통 필드 값이고, 그 점에서 다른 kind 와 다를 이유가 없다.
         self.value_map = compile_value_map(cfg.get("value_map"))
         self.transforms = compile_transforms(cfg.get("transforms"), label=label, cfg=cfg)
+        self.compute = compile_compute(cfg, label=label)
         self.derive = compile_derive(cfg, label=label)
         self.pack = compile_pack(cfg, label=label)
         self.meta_exclude = compile_meta_exclude(cfg, label=label)
@@ -687,11 +689,11 @@ class SemanticJsonMapper(CustomFieldsMapperBase):
 
         # 본문 접두에 실릴 수 있는 공통 필드 이름(선언 순서). alias 로 원천에서 찾는 필드만이
         # 공통 필드가 아니다 — `default`/`const` 로만 만드는 필드나 `template` 으로 합쳐
-        # 만드는 필드도 모든 청크에 붙는 같은 성격의 값이므로, 본문에 싣기로 했으면 실려야
+        # 만드는 필드(`compute` 계산 필드 포함)도 모든 청크에 붙는 같은 성격의 값이므로, 본문에 싣기로 했으면 실려야
         # 한다. shared_fields 만 훑으면 `GROUP_C: {const: HPP}` 같은 필드는 `body.fields` 에
         # 적어도 metadata 에만 남았다.
         self.common_field_targets: list[str] = list(self.shared_fields)
-        for name in (*self.defaults, *self.constants, *self.derive):
+        for name in (*self.defaults, *self.constants, *self.compute, *self.derive):
             if str(name) not in self.common_field_targets:
                 self.common_field_targets.append(str(name))
 

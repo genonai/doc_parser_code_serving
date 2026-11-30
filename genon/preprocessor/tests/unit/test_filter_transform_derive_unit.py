@@ -559,6 +559,31 @@ def test_json_path_gets_the_same_features(tmp_path):
     assert rows[0]["LABEL"] == "연회비 안내 (18000)"
 
 
+def test_compute_runs_in_dependency_order_before_template(tmp_path):
+    """compute 는 선언 순서와 무관하게 의존 순서로 돌고, template 은 그 결과를 잇는다.
+
+    입력은 카드쇼핑 실물 sample_files/monimo/monimo_shopping_hpp_sample.json 의 S230300858907 레코드다.
+    """
+    rows = _rows(tmp_path, """
+        schema: v2
+        source: {kind: records}
+        fields:
+          BIZ_ID: {alias: [pid]}
+          PRICE_AMT: {alias: [price]}
+          SALE_PRICE_AMT: {alias: [sale_price]}
+          RATE_LABEL: {template: "{{DISCOUNT_RATE}}% 할인"}
+          DISCOUNT_RATE: {compute: "DISC * 100 / PRICE_AMT", round: floor}
+          DISC: {compute: "PRICE_AMT - SALE_PRICE_AMT", meta: false}
+        body:
+          fields: [RATE_LABEL]
+    """, [{"pid": "S230300858907", "price": 25000, "sale_price": 14400, "discount_amount": 10600}],
+        kind="json")
+    assert rows == [{
+        "BIZ_ID": "S230300858907", "PRICE_AMT": 25000, "SALE_PRICE_AMT": 14400,
+        "DISC": 10600, "DISCOUNT_RATE": 42, "RATE_LABEL": "42% 할인", "doc_type": "t",
+    }]
+
+
 @pytest.mark.parametrize(
     "body, expect",
     [

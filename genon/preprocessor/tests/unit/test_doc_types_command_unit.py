@@ -497,7 +497,7 @@ def test_new_with_doc_types_copies_only_their_rule_files(acts, doc_types, copied
     folder = acts / "parse"
     _write_rule(folder, "pair", "[pair_a, pair_b]")
     (folder / "custom_field_draft.yaml").write_text(RULE, encoding="utf-8")        # doc_type 줄 없음 — 등록이 아니다
-    (folder / "prompt_x.md").write_text("prompt\n", encoding="utf-8")
+    (folder / "prompt_x.md").write_text("prompt\n", encoding="utf-8")       # 설정에 적히지 않은 프롬프트 — 복사하지 않는다(#833)
     if "custom_field_music_ai_notice.yaml" in copied:
         _write_rule(folder, "music_ai_notice", "music_ai")
     before = _snapshot(acts)
@@ -505,7 +505,7 @@ def test_new_with_doc_types_copies_only_their_rule_files(acts, doc_types, copied
     files = new_activity("parse", "parse_one", activities_dir=acts, doc_types=doc_types)
 
     assert _rule_names(acts / "parse_one") == copied
-    assert sorted(Path(f).name for f in files) == sorted(["config.yaml", "processor.py", "prompt_x.md", *copied])
+    assert sorted(Path(f).name for f in files) == sorted(["config.yaml", "processor.py", *copied])
     assert missing_doc_types("parse_one", doc_types, activities_dir=acts) == missing
     assert {k: v for k, v in _snapshot(acts).items() if not k.startswith("parse_one/")} == before
 

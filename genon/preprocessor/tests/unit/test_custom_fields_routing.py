@@ -1158,11 +1158,11 @@ def test_list_instead_of_mapping_rejected_at_startup(tmp_path, bad_spec):
 def test_selector_on_llm_generated_field_rejected_at_startup(key):
     """require·keep·filter 는 LLM 호출보다 먼저 돈다 — LLM 생성 필드에 걸면 전 레코드가 사라진다.
 
-    입력은 실물 설정 genon/sites/monimo/resource/custom_field_shopping_card.yaml 에
+    입력은 실물 설정 genon/sites/monimo/resource/custom_field_shopping_hpp.yaml 에
     llm 블록(out: CARD_TYPE_C)을 더하고 그 필드를 해당 키에만 건 것이다.
     """
     path = (Path(__file__).resolve().parents[4]
-            / "genon/sites/monimo/resource/custom_field_shopping_card.yaml")
+            / "genon/sites/monimo/resource/custom_field_shopping_hpp.yaml")
     cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
     cfg.pop("doc_type", None)
     cfg["llm"] = [{
@@ -1177,7 +1177,7 @@ def test_selector_on_llm_generated_field_rejected_at_startup(key):
         cfg["filter"] = [{"field": "CARD_TYPE_C", "in": ["KID"]}]
     out, extractor = config_v2.normalize(cfg)
     with pytest.raises(ValueError, match=r"llm 이 만드는 필드 있음: \['CARD_TYPE_C'\]"):
-        validate_custom_field_config(out, label="shopping_card", extractor=extractor)
+        validate_custom_field_config(out, label="shopping_hpp", extractor=extractor)
 
 
 @pytest.mark.unit

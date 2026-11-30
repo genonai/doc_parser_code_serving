@@ -429,6 +429,20 @@ def test_first_processor_is_created_once_under_concurrent_calls(monkeypatch):
     assert len(made) == 1 and all(p is made[0] for p in procs)
 
 
+def test_chunk_processor_does_not_import_parser_core():
+    """chunk 단계는 core.parser(langchain·nltk·spacy 적재)를 import 하지 않는다. 모듈 적재는 프로세스 단위라 새 interpreter 로 확인."""
+    import subprocess
+    import sys
+
+    code = ("import sys\n"
+            "from genon.preprocessor.worker import registry\n"
+            "registry.processor(next(e for e in registry.scan() if e.slug == 'chunk'))\n"
+            "assert 'genon.preprocessor.processing.core.parser' not in sys.modules\n")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)}
+    done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr[-500:]
+
+
 def test_processor_setup_error_is_classified(monkeypatch):
     def broken(entry):
         raise ValueError("chunking.validation.enable 값이 잘못됐다")
@@ -635,6 +649,9 @@ def test_diff_reports_uncommitted_copy(tmp_path):
 
 # ── activities new / remove(#472) — 생성·복제 = 폴더 복사, 삭제 = 폴더 삭제 ─────────────────────
 
+CONFIG = "who: repo-{slug}\nenrichment:\n  x:\n    enable: false\n    prompt_file: prompt_x.md\n#   prompt_file: prompt_off.md\n"
+
+
 def _activities(tmp_path, monkeypatch, site_overrides_parse=False):
     """저장소 액티비티 폴더(parse·chunk) + 선택적으로 사이트 완성본(GENOS_RESOURCE_DIR 옆 activities/parse/)."""
     acts = tmp_path / "activities"
@@ -642,8 +659,9 @@ def _activities(tmp_path, monkeypatch, site_overrides_parse=False):
         (acts / slug).mkdir(parents=True)
         (acts / slug / "processor.py").write_text(f"# {slug} 원형 별명\nclass DocumentProcessor: ...\n", encoding="utf-8")
         (acts / slug / "__init__.py").write_text("", encoding="utf-8")
-        (acts / slug / "config.yaml").write_text(f"who: repo-{slug}\n", encoding="utf-8")
+        (acts / slug / "config.yaml").write_text(CONFIG.format(slug=slug), encoding="utf-8")
         (acts / slug / "prompt_x.md").write_text("repo prompt\n", encoding="utf-8")
+        (acts / slug / "prompt_off.md").write_text("commented-out prompt\n", encoding="utf-8")
     monkeypatch.delenv("GENOS_RESOURCE_DIR", raising=False)
     if site_overrides_parse:
         site = tmp_path / "site"
@@ -658,14 +676,15 @@ def _activities(tmp_path, monkeypatch, site_overrides_parse=False):
 
 
 def test_new_copies_repo_origin_folder(tmp_path, monkeypatch):
-    """사본은 저장소 원본 폴더(설정·코드)에서 온다 — 사이트 설정은 배포처 동기화가 덮는다(#561). 첫 줄 별명만 바뀐다."""
+    """사본은 저장소 원본 폴더(설정·코드)에서 온다 — 사이트 설정은 배포처 동기화가 덮는다(#561). 첫 줄 별명만 바뀐다.
+    프롬프트는 config.yaml 의 주석이 아닌 값에 적힌 것만 온다(꺼 둔 블록 포함, #833)."""
     from genon.preprocessor.activities.__main__ import new_activity
 
     acts = _activities(tmp_path, monkeypatch, site_overrides_parse=True)
     files = new_activity("parse", "parse_1", activities_dir=acts)
-    # 저장소 원본 폴더의 것 전부 — 사이트 완성본(GENOS_RESOURCE_DIR)의 설정은 저장소 사본으로 새지 않는다
+    # 저장소 원본 폴더의 것 — 사이트 완성본(GENOS_RESOURCE_DIR)의 설정은 저장소 사본으로 새지 않고, 주석에만 적힌 prompt_off.md 는 빠진다
     assert sorted(Path(f).name for f in files) == ["__init__.py", "config.yaml", "processor.py", "prompt_x.md"]
-    assert (acts / "parse_1" / "config.yaml").read_text(encoding="utf-8") == "who: repo-parse\n"
+    assert (acts / "parse_1" / "config.yaml").read_text(encoding="utf-8") == CONFIG.format(slug="parse")
     assert (acts / "parse_1" / "processor.py").read_text(encoding="utf-8") == \
         "# parse 원형 별명 사본\nclass DocumentProcessor: ...\n"
 

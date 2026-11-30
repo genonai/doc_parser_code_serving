@@ -52,6 +52,7 @@ from genon.preprocessor.processing.common import model_preset as mp  # noqa: E40
 from genon.preprocessor.processing.enrichment import config_schema as cs  # noqa: E402
 from genon.preprocessor.processing.enrichment import config_v2 as cv2  # noqa: E402
 from genon.preprocessor.processing.enrichment import html_select  # noqa: E402
+from genon.preprocessor.processing.enrichment.field_compute import compile_compute  # noqa: E402
 from genon.preprocessor.processing.enrichment.enrichment_config import (  # noqa: E402
     reject_registration_blocks,
     rule_file_blocks,
@@ -229,7 +230,7 @@ def check_startup_compile(label: str, cfg: dict, extractor: str) -> list[str]:
     html 선택자 문법 오류, 목표필드명 규칙 위반은 통과한다. 그런데 기동은 여기서 실패하므로
     점검과 기동의 판정이 갈린다. 규칙을 다시 구현하지 않고 기동의 함수를 그대로 부른다.
     """
-    checks = [compile_derive, compile_pack, compile_meta_exclude]
+    checks = [compile_compute, compile_derive, compile_pack, compile_meta_exclude]
     if extractor in _VALIDATED_EXTRACTORS:
         checks.insert(0, lambda c, *, label: validate_custom_field_config(
             c, label=label, extractor=extractor))

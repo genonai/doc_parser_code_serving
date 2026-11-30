@@ -32,6 +32,8 @@
 몫이다(작업 브랜치). 결과 `data.files` = 만든/지운 파일 경로 전부(저장소 루트 기준) — 콘솔이 이 목록을 한 커밋에 담는다.
 `new --doc-type <doc_type>`(#822, parse 만, 여러 번 줄 수 있다)는 규칙 파일(`custom_field_*.yaml`)을 그 doc_type 을 등록한 것만
 복사한다. 원본에 등록이 없는 doc_type 은 규칙 파일 없이 복사하고 결과 `data.missing_doc_types` 에 이름을 싣는다.
+프롬프트(폴더 최상위 `*.md`)는 `config.yaml`·복사할 규칙 파일의 주석이 아닌 값에 이름이 적힌 것만 복사한다(#833). 사본에서 주석을
+풀어 기능을 켜면 그 프롬프트는 원본 폴더에서 가져와야 한다.
 
 `diff <slug>` (#496): 사본 폴더가 **복사된 뒤 원형이 얼마나 바뀌었는지** — git 이력에서 사본의 복사 커밋(폴더의
 config.yaml 이 처음 들어온 커밋)을 찾아, 그때의 원형 폴더와 지금의 원형 폴더를 파일별 unified diff 로 stdout 에
@@ -167,11 +169,34 @@ def _rule_files_to_skip(source: Path, origin: str, slug: str, doc_types: list[st
     return skip
 
 
+def _unreferenced_prompts(source: Path, skip: set[str]) -> set[str]:
+    """`new` 이 복사하지 않을 프롬프트 이름 — `source` 최상위의 `*.md` 가운데, 함께 복사할 `config.yaml`·`custom_field_*.yaml`
+    의 어느 문자열 값에도 이름이 적히지 않은 것. yaml 로 읽으므로 주석 줄은 보지 않는다. `enable: false` 블록에 적힌 파일은
+    복사한다(processor.py 훅·요청 파라미터로 켤 수 있다). 키 이름을 가리지 않아 새 `*_file` 키도 따라온다."""
+    import yaml
+
+    def strings(value):
+        if isinstance(value, dict):
+            value = list(value.values())
+        if isinstance(value, list):
+            for item in value:
+                yield from strings(item)
+        elif isinstance(value, str):
+            yield value.strip()
+
+    yamls = [source / "config.yaml", *sorted(source.glob("custom_field_*.yaml"))]
+    refs = {(source / text).resolve()
+            for path in yamls if path.is_file() and path.name not in skip
+            for text in strings(yaml.safe_load(path.read_text(encoding="utf-8"))) if text.endswith(".md")}
+    return {path.name for path in source.glob("*.md") if path.resolve() not in refs}
+
+
 def new_activity(origin: str, slug: str, title: str | None = None, activities_dir: Path | None = None,
                  doc_types: list[str] | None = None) -> list[str]:
     """원본 폴더를 새 slug 폴더로 복사한다 → 만든 파일 목록(저장소 루트 기준). 설정·코드 모두 저장소 원본 폴더에서.
     배포처(사이트 설정이 이미 activities/ 에 덮인 서빙본 사본)에서는 그 폴더가 곧 사이트 설정이다.
-    `doc_types` 를 주면 규칙 파일은 그 doc_type 을 등록한 것만 복사한다(`_rule_files_to_skip`). 그 밖의 파일은 그대로 복사한다."""
+    `doc_types` 를 주면 규칙 파일은 그 doc_type 을 등록한 것만 복사한다(`_rule_files_to_skip`). 프롬프트(최상위 `*.md`)는 설정에
+    이름이 적힌 것만 복사한다(`_unreferenced_prompts`). 그 밖의 파일은 그대로 복사한다."""
     from genon.preprocessor.activities import _folders
 
     root = activities_dir or _folders.ACTIVITIES_DIR
@@ -192,6 +217,7 @@ def new_activity(origin: str, slug: str, title: str | None = None, activities_di
         raise ValueError(f"대상 폴더 이미 있음: {dest}")
     source_cfg = source_code = root / origin                  # 저장소 원본 — 사이트 설정은 배포처 동기화가 덮는다(#561)
     skip = _rule_files_to_skip(source_cfg, origin, slug, doc_types) if doc_types else set()
+    skip |= _unreferenced_prompts(source_cfg, skip)
     code = {_folders.PROCESSOR_FILE, "__init__.py", "__main__.py"}       # 폴더 최상위의 액티비티 코드 — 저장소에서
     made: list[Path] = []
     dest.mkdir()

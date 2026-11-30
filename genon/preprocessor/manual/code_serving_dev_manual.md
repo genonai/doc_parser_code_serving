@@ -237,7 +237,7 @@ body:                         # 청크 본문(= 임베딩 입력)을 어떻게 �
 | 블록 | 하는 일 |
 |---|---|
 | `source` | `kind`, 레코드 배열 위치(`records_at`), 못 찾을 때 정책(`on_missing`), 행 접기(`merge_rows`), 처리 시트(`sheets`), 섹션(`sections` · `ignore_keys`), 포맷 전처리(`pre`) |
-| `fields` | **목표필드 하나의 규칙을 한 자리에** 모읍니다 (`alias` `collect` `raw` `select` `attr` `const` `default` `values` `transform` `template` `pack` `meta` `seq`) |
+| `fields` | **목표필드 하나의 규칙을 한 자리에** 모읍니다 (`alias` `collect` `raw` `select` `attr` `const` `default` `values` `transform` `compute` `template` `pack` `meta` `seq`) |
 | `require` · `filter` | 빈 값으로 거르기 / 값으로 거르기 |
 | `body` | 청크 본문 구성(`fields`), 항목명(`labels`), 긴 본문 분할(`split`), 접두(`repeat`·`once`), 본문 복사(`mirror_to`), 짧은 청크 병합(`merge_short`) |
 | `llm` | 입력 데이터에 없는 필드를 LLM으로 생성 (`out` 필수). `in`은 행·레코드·섹션형 전용이고, 문서형은 본문을 입력으로 씁니다 |
@@ -249,7 +249,7 @@ body:                         # 청크 본문(= 임베딩 입력)을 어떻게 �
 값이 만들어지는 순서는 kind와 무관하게 같습니다.
 
 ```
-alias 매핑 -> default(빈 값만) -> const(덮어씀) -> values -> transform -> template
+alias 매핑 -> default(빈 값만) -> const(덮어씀) -> values -> transform -> compute -> template
           -> filter·require 선별 -> seq 번호 -> llm 필드 -> pack 묶기
 ```
 
@@ -260,6 +260,10 @@ alias 매핑 -> default(빈 값만) -> const(덮어씀) -> values -> transform -
 `on_error`(기본 `0`)를 선택 인자로 받습니다. `regex_extract`도 매칭되지 않은 값에 남길 `on_error`(기본
 `null`)를 받습니다. 두 경우 모두 빈 값에는 적용되지 않습니다.
 옛 이름 `date_int_flex`·`text_norm`은 각각 `date_int`·`normalize`의, `text`·`html_text`는 `to_text`의 별칭으로 계속 동작합니다.
+
+다른 필드 값으로 숫자를 계산할 때는 변환기 `percent` 대신 계산식 `compute`를 권장합니다
+(`compute: "DISCOUNT_AMT * 100 / PRICE_AMT"`, `round: floor`). 문법·반올림·`null` 규칙은
+`parser_processor.md`의 계산식 절을 확인하세요.
 `normalize`는 중복 판정 키를 만드는 변환이라 영문이 소문자로 바뀌고, 단어 사이 공백은 한 칸으로 줄일 뿐 없애지 않습니다.
 목록에 없는 이름을 적으면 기동에 실패합니다. 사이트 전용 변환기를 더하는 방법은 [2.6](#26-설정에서-이름으로-불러-쓰는-세-가지-확장-지점)에 있습니다.
 

@@ -274,7 +274,7 @@ def test_no_llm_and_no_structured_source_stores_nothing(monkeypatch):
 
 @pytest.mark.unit
 def test_config_decided_values_keep_their_type_across_the_document(tmp_path):
-    """front matter 와 설정(const/default/transform)이 정한 값은 타입이 보존된다(#360, #388).
+    """front matter 와 설정(const/default/transform/compute)이 정한 값은 타입이 보존된다(#360, #388).
 
     설정이 정한 값까지 문자열로 저장하면 front matter 에 기간이 없는 문서만
     `VALID_FROM: "0"` 이 되어, 같은 필드가 문서마다 int/str 로 갈린다.
@@ -293,6 +293,7 @@ def test_config_decided_values_keep_their_type_across_the_document(tmp_path):
           VALID_FROM: {alias: [sales_period], transform: [date_int_flex]}
           SEQ_NO: {default: 7}
           FIXED_NO: {const: 20260101}
+          SEQ_HALF: {compute: "SEQ_NO / 2"}
     """), encoding="utf-8")
     enricher = CustomFieldsEnricher(
         config_file="custom_field_doc.yaml", resource_path=str(tmp_path),
@@ -309,9 +310,36 @@ def test_config_decided_values_keep_their_type_across_the_document(tmp_path):
     # LLM 필드가 문자열로 남는 경로는 store_metadata_in_document 단위 테스트가 고정한다.
     stored = extract_metadata_from_document(document)
 
-    assert {k: stored[k] for k in ("source_pages", "VALID_FROM", "SEQ_NO", "FIXED_NO")} == {
-        "source_pages": 9, "VALID_FROM": 0, "SEQ_NO": 7, "FIXED_NO": 20260101,
+    assert {k: stored[k] for k in ("source_pages", "VALID_FROM", "SEQ_NO", "FIXED_NO", "SEQ_HALF")} == {
+        "source_pages": 9, "VALID_FROM": 0, "SEQ_NO": 7, "FIXED_NO": 20260101, "SEQ_HALF": 3.5,
     }
+
+
+@pytest.mark.unit
+def test_compute_only_document_config_is_stored(tmp_path):
+    """LLM·front matter·const·default 없이 compute 만 있는 문서형 설정도 결과를 저장한다(#827).
+
+    실물 설정에는 이런 조합이 없어 계산 재료가 없는 숫자식으로 재현한다.
+    """
+    from docling_core.types.doc.document import DoclingDocument
+
+    from genon.preprocessor.processing.enrichment.field_transforms import (
+        extract_metadata_from_document,
+    )
+
+    (tmp_path / "custom_field_doc.yaml").write_text(textwrap.dedent("""
+        schema: v2
+        source: {kind: document}
+        fields:
+          TOTAL: {compute: "1 + 2"}
+    """), encoding="utf-8")
+    enricher = CustomFieldsEnricher(config_file="custom_field_doc.yaml", resource_path=str(tmp_path))
+    enricher._extract_raw_text = lambda _document: "본문"
+    document = DoclingDocument(name="t")
+
+    asyncio.run(enricher.enrich(document, doc_type="product_slf"))
+
+    assert extract_metadata_from_document(document).get("TOTAL") == 3
 
 
 @pytest.mark.unit

@@ -99,10 +99,10 @@ CASES = [
     ("music_ai",      MONIMO / "monimo_music_ai_sample.json",          "playList 항목별 청크"),
     # 캡처를 옮겨 만든 줄 단위 JSON(JSONL) 샘플이다. 확장자는 원본처럼 .json 이다.
     # 12건 모두 SHOP_IDS.keep 의 코드가 없어 빈 결과가 정상이다(EMPTY_RESULT_CASES).
-    ("shopping_card", MONIMO / "monimo_shopping_card_sample.json",     "keep 전부 제외 → 빈 결과"),
+    ("shopping_hpp", MONIMO / "monimo_shopping_hpp_sample.json",     "keep 전부 제외 → 빈 결과"),
     # 위 샘플의 사본에서 shop_ids 4건만 바꿨다. 0·2번은 목록 안에 keep 코드가 있고, 1번은 keep 코드
     # 단일 값, 3번은 keep 에 없는 단일 값이다. 나머지 8건은 원본 그대로라 제외된다.
-    ("shopping_card", MONIMO / "monimo_shopping_card_sample_keep.json", "keep 일부 유지·할인율 계산"),
+    ("shopping_hpp", MONIMO / "monimo_shopping_hpp_sample_keep.json", "keep 일부 유지·할인율 계산"),
     ("cs_slf",        MONIMO / "monimo_cs_slf_sample.json",            "json_mapping"),
     # 마지막 레코드는 제목에 영문 대문자·<BR>·엔티티가 든 생성 레코드다(#414).
     ("cs_ssf",        MONIMO / "monimo_cs_ssf_sample.dtms",            "|@| 구분 레코드"),
@@ -850,7 +850,7 @@ def check_term_duplicate_rows(chunks: list) -> list[str]:
     return [] if found == expected else [f"(BIZ_ID, 최종수정일) {expected} 기대, 실제 {found}"]
 
 
-def check_shopping_card(chunks: list) -> list[str]:
+def check_shopping_hpp(chunks: list) -> list[str]:
     """keep 코드가 있는 3건만 남고 SHOP_IDS 는 keep 코드만 원천 순서대로 담는다. 할인율은 할인금액 × 100 / 정가의 내림이다. KEYWORDS 메타와 본문 키워드 줄에 같은 값이 두 번 나오지 않는다."""
     problems = []
     found = [(c.get("BIZ_ID"), c.get("BRAND_C"), c.get("SHOP_IDS"), c.get("DISCOUNT_RATE")) for c in chunks]
@@ -861,6 +861,10 @@ def check_shopping_card(chunks: list) -> list[str]:
     ]
     if found != expected:
         problems.append(f"(BIZ_ID, BRAND_C, SHOP_IDS, DISCOUNT_RATE) {expected} 기대, 실제 {found}")
+    # 42.0 == 42 이므로 값 비교만으로는 int 적재를 확인할 수 없다.
+    rate_types = sorted({type(c.get("DISCOUNT_RATE")).__name__ for c in chunks})
+    if rate_types != ["int"]:
+        problems.append(f"DISCOUNT_RATE 는 int 여야 함: {rate_types}")
     soldout = {c.get("SOLDOUT_YN") for c in chunks}
     if not soldout <= {"Y", "N"}:
         problems.append(f"SOLDOUT_YN 은 Y/N 이어야 함: {sorted(map(str, soldout))}")
@@ -954,7 +958,7 @@ def check_table_edge(*, long_cells: bool = False, oversized_page: int | None = N
 
 
 # 레코드가 모두 filter·keep 에서 빠져 빈 결과가 정상인 케이스. 경고 로그는 OUTPUT_CHECKS 가 본다.
-EMPTY_RESULT_CASES = {("shopping_card", "monimo_shopping_card_sample.json")}
+EMPTY_RESULT_CASES = {("shopping_hpp", "monimo_shopping_hpp_sample.json")}
 
 # 설정의 원천 형식과 다른 입력이라 custom_fields 매핑이 걸리지 않는 케이스. yaml 의 필수·상수
 # 필드 단정을 건너뛰고 전용 단정(EXTRA_CHECKS)과 공통 본문 단정만 적용한다. cs_hpp 설정은
@@ -996,7 +1000,7 @@ EXTRA_CHECKS = {
         "KB국민카드 & monimo Pay 첫 결제 최대 5만원 캐시백"),
     ("cs_ssf", "monimo_cs_ssf_layout_table_sample.dtms"): check_cs_ssf_layout_table,
     ("cs_ssf", "monimo_cs_ssf_raw_quote_sample.dtms"): check_cs_ssf_raw_quote,
-    ("shopping_card", "monimo_shopping_card_sample_keep.json"): check_shopping_card,
+    ("shopping_hpp", "monimo_shopping_hpp_sample_keep.json"): check_shopping_hpp,
     ("cs_ssf", "monimo_cs_ssf_sample.dtms"): check_last_mod_dt(0),
     ("cs_sss", "monimo_cs_sss_sample.json"): check_last_mod_dt(0),
     ("cs_hpp", "monimo_cs_hpp_chunksize_sample.json"): check_last_mod_dt(20260825),
@@ -1042,14 +1046,14 @@ def check_span_table_contained_duplicate(output: str) -> list[str]:
 
 def check_all_filtered_warning(output: str) -> list[str]:
     """레코드가 모두 filter·keep 에서 빠진 파일을 parse·chunk 가 실패 없이 빈 결과로 알리는가."""
-    wants = ("빈 결과로 처리: shopping_card 레코드 12/12건이 filter·keep 조건에서 제외됨",
+    wants = ("빈 결과로 처리: shopping_hpp 레코드 12/12건이 filter·keep 조건에서 제외됨",
              "chunk 0건으로 처리: parse 단계에서 레코드 12건이 모두 filter·keep 조건에서 제외됨")
     return [f"경고 로그 없음: {want}" for want in wants if want not in output]
 
 
 # 실행 로그(stdout+stderr)에 대한 단정. 변환기 경고처럼 청크에 남지 않는 신호를 본다.
 OUTPUT_CHECKS = {
-    ("shopping_card", "monimo_shopping_card_sample.json"): check_all_filtered_warning,
+    ("shopping_hpp", "monimo_shopping_hpp_sample.json"): check_all_filtered_warning,
     ("product_slf", "monimo_product_slf_table_edge_sample.md"): check_table_edge_warning,
     ("product_slf", "monimo_product_slf_span_table_sample.md"): check_span_table_contained_duplicate,
     ("cs_ssf", "monimo_cs_ssf_sample.dtms"): check_no_json_parse_warning,

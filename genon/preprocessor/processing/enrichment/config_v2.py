@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import Any
 
 from ..common import config_parse, model_preset
-from . import config_schema
+from . import config_schema, field_compute
 from .file_source import FILE_ALIAS, FILE_FIELDS_KEY
 
 SCHEMA_KEY = "schema"
@@ -74,6 +74,8 @@ TOP_LEVEL_KEYS = frozenset({
 FIELD_SPEC_KEYS = frozenset({
     "alias", "const", "default", "values", "keep", "transform", "collect", "template", "seq",
     "pack", "raw", "meta",
+    # 다른 필드 값으로 숫자를 계산한다. `round`·`digits` 는 compute 필드에만 쓰는 반올림 옵션이다.
+    "compute", "round", "digits",
     # kind: html 전용. `alias`(원천 key 이름)와 같은 역할의 같은 자리다 — 이 필드가
     # 원천의 어디서 오는가. `attr` 은 그 요소의 속성값을 쓸 때만 곁들인다.
     "select", "attr",
@@ -143,6 +145,8 @@ _SPEC_TO_BLOCK = {
     # `meta: false` 는 이 필드를 청크 메타에서 뺀다. 값은 그대로 만들어지므로 template·pack
     # 재료나 require·filter 조건으로는 계속 쓸 수 있다(적용 지점은 청크 메타 조립 직전이다).
     "meta": "meta_include",
+    # 값은 `{expr, round, digits}` 로 모아 담는다(`_normalize_fields` 가 따로 다룬다).
+    "compute": field_compute.COMPUTE_KEY,
 }
 
 # body 블록 키 → v1 키.
@@ -369,6 +373,16 @@ def _normalize_fields(fields: Any, kind: str, out: dict, label: str) -> None:
                 f"(예: `{target}: {{alias: [원천명]}}`)"
             )
         _check_unknown(spec, FIELD_SPEC_KEYS, where, "필드 스펙")
+        if "compute" in spec:
+            # 값을 만드는 주체가 둘이 되거나, compute 보다 먼저 적용되어 효과가 없는 키다.
+            clash = field_compute.spec_conflicts(spec)
+            if clash:
+                raise ConfigV2Error(f"{where}: compute 와 {clash} 함께 사용 불가, 하나만 지정 필요")
+            out.setdefault(field_compute.COMPUTE_KEY, {})[target] = {
+                "expr": spec["compute"], "round": spec.get("round"), "digits": spec.get("digits"),
+            }
+        elif options := [key for key in field_compute.COMPUTE_OPTION_KEYS if key in spec]:
+            raise ConfigV2Error(f"{where}: {options} 는 compute 필드에만 지정 가능")
         aliases = spec.get("alias")
         if isinstance(aliases, list) and FILE_ALIAS in aliases:
             # 파일명은 원천 key 가 아니므로 alias 블록이 아니라 별도 목록으로 옮긴다.
@@ -423,8 +437,8 @@ def _normalize_fields(fields: Any, kind: str, out: dict, label: str) -> None:
             if keep:
                 out.setdefault("keep", {})[target] = keep
         for spec_key, block in _SPEC_TO_BLOCK.items():
-            if spec_key in ("collect", "keep") or spec_key not in spec:
-                continue  # collect·keep 은 kind 제약이 있어 위에서 따로 다룬다
+            if spec_key in ("collect", "keep", "compute") or spec_key not in spec:
+                continue  # collect·keep·compute 는 kind 제약·값 모양이 달라 위에서 따로 다룬다
             value = spec[spec_key]
             if spec_key == "values":
                 value = _require_dict(value, where, "values")

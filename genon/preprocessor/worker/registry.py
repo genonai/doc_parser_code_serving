@@ -92,11 +92,11 @@ def processor(entry: Entry):
         proc = _PROCESSORS.get(entry.slug)
         if proc is not None:
             return proc
-        from genon.preprocessor.processing.core.chunker import ChunkerCore
-        from genon.preprocessor.processing.core.parser import ParserCore
-
         cls = importlib.import_module(f"genon.preprocessor.activities.{entry.slug}.processor").DocumentProcessor
-        base = ParserCore if entry.stage == "parse" else ChunkerCore
+        if entry.stage == "parse":   # 단계에 맞는 core 만 import — parser 쪽은 langchain·nltk·spacy 까지 끌어온다
+            from genon.preprocessor.processing.core.parser import ParserCore as base
+        else:
+            from genon.preprocessor.processing.core.chunker import ChunkerCore as base
         if not issubclass(cls, base):
             raise TypeError(f"activities/{entry.slug}/processor.py 의 DocumentProcessor 는 {base.__name__} 를 "
                             "상속해야 함")

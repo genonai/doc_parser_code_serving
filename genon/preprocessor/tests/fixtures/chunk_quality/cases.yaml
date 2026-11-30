@@ -179,6 +179,8 @@ cases:
   - {id: F06, config: {checks: {foreign_script: report}}, text: "좌안(左眼), 우안(右眼) 시력과 후유장애인(重症 後遺障礙人) 보장", expect: keep}
   - {id: F07, config: {checks: {foreign_script: report}}, text: "희망愛찬 직장인보장보험, 철근(Φ10mm+Φ13mm), 기술적・관리적 보호조치", expect: keep}
   - {id: F08, config: {checks: {foreign_script: report}}, text: "\uf031 제27조 보험금의 지급사유", expect: keep}
+  # 특정 언어를 가리키지 않는 글자(수식 글자 ʼ ˆ, 단위 기호 ℓ, 반각 한글 자모)가 한글 낱말에 붙은 정상 표기
+  - {id: F09, config: {checks: {foreign_script: report}}, text: "ʼ보험금ʼ 청구 안내, 1ℓ당 가격, ﾡ보험 문의주세요ˆˆ", expect: keep}
 
   # --- 여러 검사에 걸리면 더 무거운 처리(fail > drop > report)의 사유가 대표 사유다 ---
   - {id: M01, config: {checks: {char_stutter: report, foreign_script: fail}}, text: "무무무배배배 категории별 금액", expect: foreign_script}

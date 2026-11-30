@@ -535,6 +535,7 @@ class CustomFieldsEnricher(BaseEnricher):
         # 기동 시 컴파일해 잘못된 변환기 이름·안 되는 정규식·없는 참조 필드를 먼저 잡는다.
         #
         # 지연 import 인 이유: tabular_custom_fields 가 이 모듈을 import 한다(순환).
+        from .field_compute import compile_compute
         from .tabular_custom_fields import (
             compile_derive, compile_meta_exclude, compile_pack, compile_transforms,
             compile_value_map, meta_exclude_unused_note,
@@ -544,6 +545,7 @@ class CustomFieldsEnricher(BaseEnricher):
         self._transforms = compile_transforms(
             cfg.get("transforms"), label=pipeline_label, cfg=cfg
         )
+        self._compute = compile_compute(cfg, label=pipeline_label)
         self._derive = compile_derive(cfg, label=pipeline_label)
         self._pack = compile_pack(cfg, label=pipeline_label)
         self._meta_exclude = compile_meta_exclude(cfg, label=pipeline_label)
@@ -894,10 +896,12 @@ class CustomFieldsEnricher(BaseEnricher):
         # front matter보다도 우선하며, output_fields 에 없는 상수도 그대로 실린다.
         if self._constants:
             normalized = {**normalized, **self._constants}
-        # 값 정규화 -> 변환 -> 결합. 병합이 끝난 뒤에 도는 후처리이고, 다른 kind 와 같은
+        # 값 정규화 -> 변환 -> 계산 -> 결합. 병합이 끝난 뒤에 도는 후처리이고, 다른 kind 와 같은
         # 자리(const 뒤)에 같은 순서로 건다. 우선순위 계약(default < LLM < front matter
         # < const)은 그대로다.
-        if self._value_map or self._transforms or self._derive or self._pack:
+        compute = getattr(self, "_compute", None)
+        if self._value_map or self._transforms or compute or self._derive or self._pack:
+            from .field_compute import apply_compute
             from .tabular_custom_fields import (
                 apply_derive, apply_pack, apply_transforms, apply_value_map,
             )
@@ -905,6 +909,7 @@ class CustomFieldsEnricher(BaseEnricher):
             normalized = dict(normalized)
             apply_value_map(normalized, self._value_map)
             apply_transforms(normalized, self._transforms)
+            apply_compute(normalized, compute)
             apply_derive(normalized, self._derive, self._transforms)
             # 묶기는 맨 뒤에 — derive 로 만든 필드까지 담을 수 있어야 한다.
             apply_pack(normalized, self._pack)
@@ -1431,7 +1436,8 @@ class CustomFieldsEnricher(BaseEnricher):
         # LLM 도 없고 LLM 과 무관한 산출물(front matter/constants)도 없으면 예전처럼 아무것도
         # 하지 않는다. 이 가드가 없으면 url 이 빈 설정에서도 output_fields 가 전부 null 로
         # 저장돼 모든 청크에 빈 property 가 생긴다.
-        if not (self.is_configured or structured_fields or self._constants or self._defaults):
+        if not (self.is_configured or structured_fields or self._constants or self._defaults
+                or getattr(self, "_compute", None)):
             _log.warning("custom_fields enricher 비활성: url/model 미설정")
             return document
 
@@ -1498,12 +1504,13 @@ class CustomFieldsEnricher(BaseEnricher):
         # 문서에 저장 → 별도 chunk API 경계를 넘어 청커 passthrough 가 각 청크에 부착
         # (created_date/MetadataEnricher 와 동일 경로). 선언된 output_fields 는 값이 null 이어도
         # 결과에 모두 남겨야 하므로 preserve_nulls=True(sentinel 왕복)로 저장한다.
-        # typed_keys 는 front matter 유래 키와 설정이 값을 정하는 키(const/default/transform)로
+        # typed_keys 는 front matter 유래 키와 설정이 값을 정하는 키(const/default/transform/compute)로
         # 한정한다. 후자를 빼면 front matter 에 값이 없는 문서만 `VALID_FROM: "0"` 처럼 문자열이
         # 되어 같은 필드의 타입이 문서마다 갈린다. LLM 필드까지 넓히면 기존 doc_type 의 청크
         # property 타입이 바뀐다(field_transforms.store_metadata_in_document 주석 참고).
         typed_keys = {
             *structured_fields, *self._constants, *self._defaults, *self._transforms,
+            *(getattr(self, "_compute", None) or {}),
         }
         store_metadata_in_document(
             document, normalized, preserve_nulls=True, typed_keys=typed_keys

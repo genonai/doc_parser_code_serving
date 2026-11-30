@@ -1486,11 +1486,12 @@ fields:
 | 값 접기 | `values` (`value_map`) | ✔ | ✔ | ✔ | ✔ |
 | 목록 값 줄이기 | `keep` | ✔ | ✔ | ✗ | ✗ |
 | 변환(11종 체이닝) | `transform` (`transforms`) | ✔ | ✔ | ⚠ 표 뭉갬 | ⚠ 표 뭉갬 |
+| 계산식 | `compute` (+ `round`·`digits`) | ✔ | ✔ | ✔ | ✔ |
 | 필드 결합 | `template` (**`derive`**) | ✔ | ✔ | ✔ | ✔ |
 | JSON 한 칸에 묶기 | `pack` | ✔ | ✔ | ✔ | ✔ |
 | 청크 메타에서 빼기 | `meta: false` (`meta_include`) | ✔ | ✔ | ✔ | ✔ |
 
-적용 순서는 kind 공통입니다: `default`(빈 값만) → `const`(덮어씀) → `values` → `keep` → `transform` → `template` → `pack`
+적용 순서는 kind 공통입니다: `default`(빈 값만) → `const`(덮어씀) → `values` → `keep` → `transform` → `compute` → `template` → `pack`
 
 **목록 값 줄이기 (`keep`).** `keep: [S000000293, S000025345]` 처럼 남길 값을 적으면 그 필드의 값에서
 적은 값만 원천 순서대로 남깁니다. 단일 값도 원소 1개짜리 목록으로 보고 목록으로 적재합니다. 비교는
@@ -1523,6 +1524,32 @@ fields:
     template: "{{CS_CTGR_L1}}|{{CS_CTGR_L2}}|{{CS_CTGR_L3}}|{{CUSTOM_TITLE}}"
     transform: {name: hash, prefix: SSF_CS_, length: 16}
 ```
+
+**계산식 (`compute`).** 다른 필드 값으로 숫자를 계산합니다. `template` 은 글자를 잇고 `compute` 는 숫자를 계산합니다.
+
+```yaml
+fields:
+  DISCOUNT_RATE:
+    # 할인율(정수, %, 내림). 정가가 0 이거나 값이 없으면 null.
+    compute: "DISCOUNT_AMT * 100 / PRICE_AMT"
+    round: floor
+```
+
+- 식에는 `+ - * /`, 괄호, 부호(`-A`), 10진 숫자(`100`, `0.5`), 필드 이름을 씁니다. 필드 이름은 `{{ }}` 없이
+  적습니다. `%`·`//`·`**`·함수·비교·지수 표기(`1e3`)는 쓸 수 없습니다(기동 실패).
+- `round` 는 `floor`(내림)·`trunc`(0 쪽 버림)·`half_up`(사사오입)·`half_even`(가까운 짝수) 가운데 하나이고,
+  `digits` 는 소수 자릿수(0~12, 생략 시 0)입니다. `round` 를 생략하면 반올림하지 않습니다. `round` 없이
+  `digits` 만 적으면 기동 실패입니다.
+- 결과는 정수와 같으면 정수, 아니면 실수입니다(`digits: 2` 로 `42.00` 이 되어도 `42`).
+- 참조한 값이 하나라도 비었거나 숫자로 읽을 수 없으면 결과는 `null` 이고, 0 으로 나누어도 `null` 입니다.
+  숫자 문자열(`"25000"`, 엑셀 셀 값)은 숫자로 읽지만 `"25,000"`·`"25000원"` 은 읽지 않습니다. 그런 원천은
+  그 필드에 `transform: [to_int]` 를 먼저 겁니다.
+- 원천 필드의 `transform` 뒤, `template` 앞에 계산합니다. 그래서 `template: "{{DISCOUNT_RATE}}%"` 처럼 계산
+  결과를 이을 수 있습니다. 반대로 식이 `template`·`seq`·`pack` 산출이나 rows·records·sections 의 `llm` 산출을
+  참조하면 기동 실패입니다(계산 시점에 값이 없습니다). document 의 `llm`·`python` 산출은 참조할 수 있습니다.
+- 계산식 필드끼리는 선언 순서와 무관하게 참조할 수 있습니다. 순환 참조는 기동 실패입니다.
+- 계산식 필드에는 `meta`·`round`·`digits` 만 함께 적습니다. `alias`·`const`·`default`·`values`·`transform`·
+  `template` 등을 함께 적으면 기동 실패입니다. 비었을 때 0 으로 계산하려면 **참조하는 필드**에 `default: 0` 을 적습니다.
 
 `pack` 만은 **정말 맨 뒤**입니다 — `seq` 로 매긴 순번과 `llm` 이 채운 값까지 다 확정된 뒤에
 묶습니다. 그래서 `kind: rows`/`records` 에서는 `require.fields`/`filter` 로 `pack` 산출을
@@ -1632,7 +1659,7 @@ rows·records 의 `body.fields`·`body.repeat` 값이 JSON·HTML 이면 본문�
 |---|---|---|
 | `date_int` (옛 이름 `date_int_flex`) | `on_error` | 날짜 텍스트 → `YYYYMMDD` 정수. 2자리 연도(`26.07.01`)·구분자 없는 `20260713`·`260701` 도 받는다. 날짜로 읽지 못하면 `on_error`(기본 `0`), 빈 값은 항상 `0` |
 | `normalize` (옛 이름 `text_norm`) | — | NFKC + 양끝 공백 제거 + 연속 공백 축약 + casefold (중복 판정용). 영문은 소문자로 바뀌고, 단어 사이 공백은 한 칸으로 줄일 뿐 없애지 않는다 |
-| `percent` | — | `"분자/분모"` → 백분율 정수(내림). `template: "{{DISCOUNT_AMT}}/{{PRICE_AMT}}"` 로 결합한 값에 건다(`"10600/25000"` → `42`). 형식이 맞지 않거나 분모가 0 이면 `null`, 빈 값은 그대로 |
+| `percent` | — | `"분자/분모"` → 백분율 정수(내림). `template: "{{DISCOUNT_AMT}}/{{PRICE_AMT}}"` 로 결합한 값에 건다(`"10600/25000"` → `42`). 형식이 맞지 않거나 분모가 0 이면 `null`, 빈 값은 그대로. 새 설정에는 `compute` 권장 |
 | `unique` | — | 목록에서 같은 값을 지운다. 처음 나온 순서를 유지하고 대소문자·공백은 맞추지 않는다(`["A", "B", "A"]` → `["A", "B"]`). 목록이 아니면 그대로 |
 | `regex_sub` | `pattern`, `repl` | 정규식 치환 (`"18,000원"` → `"18000"`) |
 | `regex_extract` | `pattern`, `group`, `on_error` | 정규식 오려내기. 미매칭 시 `on_error`(기본 `None`), 빈 값은 그대로. `group` 이 패턴에 없으면 기동 실패 |

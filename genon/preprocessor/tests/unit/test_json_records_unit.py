@@ -134,20 +134,20 @@ def test_extract_records_without_records_at_finds_array(tmp_path, payload, expec
 def test_extract_records_single_record_object_is_one_record(resource_dir):
     """레코드 하나만 담긴 object 는 그 안의 하위 배열이 아니라 object 1건이다(#806).
 
-    입력은 실물 sample_files/monimo/monimo_shopping_card_sample.json 의 첫 줄(상품 1건)이고
-    설정은 출고 custom_field_shopping_card.yaml(records_at 없음)이다. 상품 안의
+    입력은 실물 sample_files/monimo/monimo_shopping_hpp_sample.json 의 첫 줄(상품 1건)이고
+    설정은 출고 custom_field_shopping_hpp.yaml(records_at 없음)이다. 상품 안의
     categories·user_groups 배열보다 상품 자신의 필드가 더 많이 맞는다.
     """
     import json
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2]
-    line = (root / "sample_files/monimo/monimo_shopping_card_sample.json").read_text(
+    line = (root / "sample_files/monimo/monimo_shopping_hpp_sample.json").read_text(
         encoding="utf-8").splitlines()[0]
     mapper = JsonRecordsMapper(
-        config_file="custom_field_shopping_card.yaml",
+        config_file="custom_field_shopping_hpp.yaml",
         resource_path=str(root / resource_dir),
-        doc_type="shopping_card",
+        doc_type="shopping_hpp",
         extractor="json_mapping",
     )
     record = json.loads(line)

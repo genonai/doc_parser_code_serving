@@ -212,7 +212,7 @@ async def test_jsonl_routes_to_json_without_alias_copy(parser_processor, tmp_pat
 
     원본 확장자가 남아야 JSON 로더가 줄 단위 읽기를 판정한다(한 줄짜리도 list).
     """
-    sample = Path(__file__).resolve().parents[2] / "sample_files/monimo/monimo_shopping_card_sample.json"
+    sample = Path(__file__).resolve().parents[2] / "sample_files/monimo/monimo_shopping_hpp_sample.json"
     src = tmp_path / "sample.jsonl"
     src.write_text(sample.read_text(encoding="utf-8").splitlines()[0] + "\n", encoding="utf-8")
 

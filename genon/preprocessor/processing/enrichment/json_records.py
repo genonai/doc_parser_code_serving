@@ -55,6 +55,7 @@ from .custom_fields_enricher import (
     normalize_doc_types,
 )
 from . import file_source
+from .field_compute import compile_compute
 from .tabular_custom_fields import (
     CustomFieldsMapperBase,
     apply_sequence,
@@ -680,6 +681,7 @@ class JsonRecordsMapper(CustomFieldsMapperBase):
         self.keep = compile_keep(cfg)
 
         self.transforms = compile_transforms(cfg.get("transforms"), label=label, cfg=cfg)
+        self.compute = compile_compute(cfg, label=label)
         self.derive = compile_derive(cfg, label=label)
         self.pack = compile_pack(cfg, label=label)
         self.meta_exclude = compile_meta_exclude(cfg, label=label)
