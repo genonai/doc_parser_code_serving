@@ -501,7 +501,7 @@ def clamp_chunk_size(size: Optional[int], minimum: int) -> Optional[int]:
     """chunk_size 가 0 초과이면서 minimum 미만이면 minimum 으로 보정.
     0(=분할 안 함) 과 None 은 그대로 둔다."""
     if size is not None and 0 < size < minimum:
-        _log.info(
+        _log.warning(
             f"chunk_size={size} 가 하한 chunking.min_chunk_size({minimum}) 미만: {minimum} 으로 올림, "
             f"더 작게 쓰려면 설정 파일의 chunking.min_chunk_size 를 낮춰야 함 (0 이면 올리지 않음)"
         )

@@ -1,6 +1,6 @@
 {
-  "source_version": "2.2.5-383-gb1fc683d",
-  "source_commit": "b1fc683df6bcc5421a7738895fd5cb5cf469fb79",
-  "source_commit_date": "2026-11-30T23:03:06+09:00",
+  "source_version": "2.2.5-389-gf6a24d6d",
+  "source_commit": "f6a24d6d694a6ed126a7cdd5042e6ac5942b2a32",
+  "source_commit_date": "2026-12-01T09:01:48+09:00",
   "docling_wheel": "genon_docling-2.41.0+genon.0-py3-none-any.whl"
 }

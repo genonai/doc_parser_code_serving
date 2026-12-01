@@ -11,6 +11,7 @@
            현 파이프라인의 /chunker 호출과 같다(청크 메타가 그대로다). 청커가 요청 상태
            (request.state.chunk_validation)에 올린 청크 검증 요약은 결과의 `chunk_validation` 으로
            싣는다(걸린 것이 있을 때만 — HTTP 성공 봉투와 같다, #589).
+           chunk_size 를 하한으로 올렸으면 `chunk_size_raised: {requested, applied}` 도 싣는다(#821).
 
 params 는 요청 파라미터 + 파이프라인이 싣는 전처리 정책(llm_cache·workflow_id·error_policy·
 request_deadline)이다. `interim_root` 는 다른 파드의 절대경로라 버리고, 캐시를 켠 요청이면 이 파드의
@@ -334,6 +335,10 @@ def execute(proc, stage: str, arg: dict) -> dict:
     validation = getattr(request.state, "chunk_validation", None)
     if validation is not None:
         extra["chunk_validation"] = validation
+    # chunk_size 를 하한(min_chunk_size)으로 올렸으면 요청 값·적용 값(#821). 올리지 않았으면 키가 없다.
+    raised = getattr(request.state, "chunk_size_raised", None)
+    if raised is not None:
+        extra["chunk_size_raised"] = raised
     # 원본 대비 페이지 수·미추출 페이지(#771). 파서가 대상 형식(pdf·pptx·xlsx)일 때만 올린다.
     page_check = getattr(request.state, "page_check", None)
     if page_check is not None:

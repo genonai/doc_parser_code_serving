@@ -181,6 +181,9 @@ def test_parse_then_chunk_exchange_refs_on_artifact_root(cfg):
 @pytest.mark.parametrize("key,stage,arg,output,summary", [
     ("chunk_validation", "chunk", {"parsed_ref": "k1/fixed", "output_ref": "k1/chunk"}, [{"text": "a"}],
      {"action": "report", "count": 1, "reasons": {"too_short": 1}, "items": []}),
+    # 청커가 chunk_size 를 하한으로 올린 사실(#821)
+    ("chunk_size_raised", "chunk", {"parsed_ref": "k1/fixed", "output_ref": "k1/chunk"}, [{"text": "a"}],
+     {"requested": 500, "applied": 1024}),
     # 파서가 올린 페이지 대조(#771). docling 형식은 document 만 저장하므로 usage 대신 결과에 싣는다.
     ("page_check", "parse", {"read_ref": {"root": "nfs", "path": "raw/a.pdf"}, "output_ref": "k1/parse"},
      {"document": {"texts": []}, "usage": {"pages": 1}},
@@ -198,7 +201,6 @@ def test_result_carries_summary_from_request_state(cfg, key, stage, arg, output,
 
     result = ActivityEnvironment().run(runtime.execute, _Processor(output), stage, arg)
     assert result[key] == summary
-
 
 class _Lines(logging.Handler):
     """배치 워커와 같은 형식(`%(doc_tag)s%(message)s`)으로 찍힌 줄을 모은다."""

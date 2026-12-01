@@ -356,12 +356,15 @@ class SplitInfo:
     table_variants      표 표기형태별 변형 텍스트 기록부(off 면 None)
     max_chars           최종 출력 청크 글자 수 상한(char 모드 chunk_size, 판정하지 않으면 0)
     cleaned_away        text_cleanup 이 지운 청크 수(0건 실패의 원인 안내용)
+    chunk_size_raised   chunk_size 를 하한(min_chunk_size)으로 올렸을 때 `{requested, applied}`, 올리지 않았으면 None.
+                        activity 결과의 같은 키로 실린다(#821)
     """
     page_chunk_counts: dict
     table_split_totals: dict
     table_variants: object = None
     max_chars: int = 0
     cleaned_away: int = 0
+    chunk_size_raised: Optional[dict] = None
 
 
 class ChunkerCore:
@@ -522,6 +525,7 @@ class ChunkerCore:
         chunk_size = _parse_optional_int(kwargs.get('chunk_size'), 'chunk_size')
         if chunk_size is None:
             chunk_size = self._chunk_size
+        requested_size = chunk_size
         # __init__ 을 우회해 만든 인스턴스(단위 테스트)도 견디도록 getattr 로 읽는다.
         chunk_size = _clamp_chunk_size(
             chunk_size, getattr(self, "_min_chunk_size", _MIN_CHUNK_SIZE))
@@ -590,6 +594,8 @@ class ChunkerCore:
             max_chars=chunk_size if chunk_size and chunk_size > 0
             and getattr(self, "_tokenizer_type", "char") == "char" else 0,
             cleaned_away=cleaned_away,
+            chunk_size_raised=None if chunk_size == requested_size else {
+                "requested": requested_size, "applied": chunk_size},
         )
 
     async def compose_vectors(self, document: DoclingDocument, chunks: List[DocChunk], file_path: str, request: Request, converted_pdf_path: Optional[str] = None, **kwargs: dict) -> \
@@ -1549,6 +1555,7 @@ class ChunkerCore:
             state = getattr(getattr(job, "request", None), "state", None)
             if state is not None:
                 state.chunk_validation = validation.summary() if validation is not None else None
+                state.chunk_size_raised = getattr(job.notes.get("split"), "chunk_size_raised", None)
             return vector_metas
         finally:
             self._finish_chunk_job(job)

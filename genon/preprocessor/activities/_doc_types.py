@@ -360,10 +360,24 @@ class _Removal:
     paths: list[Path]
 
 
+def _draft(act: _Activity, doc_type: str) -> Path | None:
+    """`custom_field_<doc_type>.yaml` 이 있는데 최상위 `doc_type:` 이 없어 등록되지 않은 규칙 파일. 없으면 None.
+
+    전처리 Studio 가 템플릿으로 문서유형을 추가하면 이 상태의 초안을 두고 [저장] 때 `doc_type:` 줄을 넣는다(#836).
+    `remove`·`rename` 은 이 초안도 그 문서유형의 파일로 다룬다.
+    """
+    path = act.folder / rule_file_name(doc_type)
+    registered = {_config_file_of(b) for b in act.registrations}
+    return path if path.is_file() and path.name not in registered else None
+
+
 def _removal(act: _Activity, name: str) -> _Removal:
     """`remove --name <name>` 의 거부 검사 — 파일을 바꾸지 않는다. `list` 의 `removable` 도 이것으로 정한다."""
     want = _normalize(name)
     hits = [b for b in act.registrations if want in _doc_types_of(b)]
+    draft = None if hits else _draft(act, want)
+    if draft is not None:
+        return _Removal(want, [draft])
     if not hits:
         known = sorted({d for b in act.registrations for d in _doc_types_of(b)})
         raise DocTypeError("not_registered",
@@ -382,6 +396,7 @@ def remove_doc_type(name: str, activity: str, activities_dir: Path | None = None
     """parse activity 에서 doc_type 등록을 뺀다 → (`{doc_type, activity}`, 지운 규칙 파일들).
 
     `add` 의 반대다. 그 doc_type 을 등록한 규칙 파일을 모두 지운다(`config.yaml` 은 그대로다).
+    등록이 없고 `doc_type:` 줄 없는 초안 `custom_field_<name>.yaml` 만 있으면 그 파일을 지운다.
     적재된 문서가 있는지는 확인하지 않는다(pipeline `doc-type-mappings remove` 몫).
     거부할 때는 `DocTypeError` 를 올리고 어떤 파일도 바꾸지 않는다.
     """
@@ -399,12 +414,14 @@ def rename_doc_type(name: str, to: str, activity: str,
     그 doc_type 을 등록한 규칙 파일마다 최상위 `doc_type:` 값만 바꾼다(목록이면 그 원소만). 파일 이름이
     `custom_field_<name>.yaml` 인 단일 등록 파일은 `custom_field_<to>.yaml` 로 옮긴다. 바뀐 파일 목록에는 옮기기 전
     경로와 옮긴 뒤 경로가 함께 들어간다(콘솔이 한 커밋에 담는다). pipeline 매핑은 고치지 않는다.
+    등록이 없고 `doc_type:` 줄 없는 초안 `custom_field_<name>.yaml` 만 있으면 본문은 그대로 두고 파일 이름만 옮긴다.
     거부할 때는 `DocTypeError` 를 올리고 어떤 파일도 바꾸지 않는다 — 모든 파일의 새 본문을 먼저 만든 뒤에 쓴다.
     """
     act = _load(activity, activities_dir)
     old = _normalize(name)
     hits = [b for b in act.registrations if old in _doc_types_of(b)]
-    if not hits:
+    draft = None if hits else _draft(act, old)
+    if not hits and draft is None:
         known = sorted({d for b in act.registrations for d in _doc_types_of(b)})
         raise DocTypeError("not_registered",
                            f"doc_type={name} 이름 변경 불가: activities/{act.name} 에 등록 없음 "
@@ -416,6 +433,13 @@ def rename_doc_type(name: str, to: str, activity: str,
         raise DocTypeError("already_registered",
                            f"doc_type={to} 이미 등록됨: config_file={_config_file_of(taken) or '<없음>'}")
     writes: list[tuple[Path, Path, str]] = []                 # (읽은 경로, 쓸 경로, 새 본문)
+    if draft is not None:                                     # 초안은 doc_type 줄 없이 파일 이름만 옮긴다
+        target = act.folder / rule_file_name(to)
+        if target.exists():
+            raise DocTypeError("config_file_exists",
+                               f"doc_type={name} 이름 변경 중단: 규칙 파일이 이미 있음 ({act.label(target.name)})\n"
+                               "그 파일을 지우거나 다른 이름 지정 필요")
+        writes.append((draft, target, _read_text(draft)))
     for block in hits:
         source = act.folder / str(_config_file_of(block))
         raw = block.get(DOC_TYPE_KEY)

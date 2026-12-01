@@ -992,6 +992,24 @@ async def test_validation_drops_bad_chunks_and_renumbers(caplog):
 
 
 @pytest.mark.asyncio
+async def test_raised_chunk_size_is_left_on_request_state(caplog):
+    """요청 chunk_size 가 하한 미만이면 올린 사실을 warning 과 요청 상태에 남긴다 — activity 결과에 실린다(#821).
+    같은 request 로 하한 이상을 요청하면 앞 문서의 값이 남지 않는다."""
+    tb = pytest.importorskip("processing.core.toolbox")
+    cf = pytest.importorskip("facade.chunking_processor")
+    request = tb.mock_request()
+    proc = cf.DocumentProcessor()
+
+    with caplog.at_level(logging.WARNING):
+        await proc(request, "", document=_quality_doc(_GOOD), chunk_size=500)
+    assert "chunk_size=500 가 하한 chunking.min_chunk_size(1024) 미만" in caplog.text
+    assert request.state.chunk_size_raised == {"requested": 500, "applied": 1024}
+
+    await proc(request, "", document=_quality_doc(_GOOD), chunk_size=2000)
+    assert request.state.chunk_size_raised is None
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("hook", ["edit_chunk_repeats", "edit_output_adds_blank", "edit_chunk_prefix_only"])
 async def test_validation_final_check_covers_hook_output(hook):
     """훅이 본문을 불량으로 바꾸거나 불량 청크를 더해도 최종 검사가 뺀다.

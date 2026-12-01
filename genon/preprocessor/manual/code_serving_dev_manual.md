@@ -310,6 +310,7 @@ source:
   `warn`으로 바꾸면 경고만 남기고 기본 경로로 처리합니다.
 - 유형 이름을 바꿀 때는 `doc-types rename --name <옛 이름> --to <새 이름> --activity <parse activity>`를 씁니다.
   그 유형을 등록한 규칙 파일마다 `doc_type:` 값만 바꾸고, 파일 이름이 `custom_field_<옛 이름>.yaml`이면 새 이름으로 옮깁니다.
+  `doc_type:` 줄이 없는 초안(Studio 가 템플릿으로 추가한 직후)만 있으면 본문은 그대로 두고 파일 이름만 옮기며, `doc-types remove`는 그 초안을 지웁니다.
   pipeline 의 매핑(`doc-type-mappings rename`)과 호출부의 `doc_type` 값은 따로 바꿔야 합니다.
 - `config.yaml`의 `enrichment`에 `- custom_fields:` 항목을 적으면 기동이 실패합니다.
 - 같은 doc_type 을 규칙 파일 여러 개가 등록하면 모두 적용됩니다(한 원천에 컬럼 구성이 다른 표가 여럿일 때).

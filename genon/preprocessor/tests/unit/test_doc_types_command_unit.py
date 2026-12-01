@@ -414,6 +414,25 @@ def test_rename_rewrites_doc_type_in_place(acts, monkeypatch, capsys):
     assert {k: v for k, v in after.items() if k not in changed} == {k: v for k, v in before.items() if k not in changed}
 
 
+def test_rename_and_remove_accept_template_draft(acts):
+    """Studio 가 템플릿으로 둔 `doc_type:` 줄 없는 초안만 있는 문서유형도 이름을 바꾸고 지울 수 있다(#836).
+    이름 변경은 본문을 그대로 두고 파일 이름만 옮긴다."""
+    draft = acts / "parse" / "custom_field_h11_a.yaml"
+    draft.write_text(RULE, encoding="utf-8")
+    before = _snapshot(acts)
+
+    data, files = _doc_types.rename_doc_type("h11_a", "h11_c", "parse", activities_dir=acts)
+
+    moved = acts / "parse" / "custom_field_h11_c.yaml"
+    assert (data, files) == ({"doc_type": "h11_a", "renamed_to": "h11_c", "activity": "parse"}, [draft, moved])
+    after = _snapshot(acts)
+    assert after.pop("parse/custom_field_h11_c.yaml") == before.pop("parse/custom_field_h11_a.yaml")
+    assert after == before
+
+    assert _doc_types.remove_doc_type("h11_c", "parse", activities_dir=acts)[1] == [moved]
+    assert not moved.exists()
+
+
 def _multiline_list(root):
     (root / "parse_tour" / "custom_field_music_ai.yaml").write_text(
         RULE.replace("schema: v2\n", "schema: v2\ndoc_type:\n  - music_ai\n"), encoding="utf-8")
