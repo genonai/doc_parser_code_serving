@@ -6,7 +6,7 @@
 `status_code` 로 실어 둔다 — `classify_error` 가 그 속성을 읽어 transient/permanent 를 가른다.
 
 재시도는 한 번뿐이고, 생성이 시작되기 전에 실패한 것으로 볼 수 있는 경우만 다시 부른다.
-표 설명·레코드 필드처럼 실패해도 문서를 막지 않는 경로(parse 설정 `defaults.llm_call_failure: warn`)는
+표 설명·레코드 필드처럼 실패해도 문서를 막지 않는 경로(parse 설정 `validation.checks.llm_call_failure: report`)는
 호출 측(Temporal) 재시도가 닿지 않으므로, 여기가 그 경로들의 유일한 재시도 수단이다.
 
 같은 판정이 필요한 곳이 셋(custom_fields / metadata / body_summary)이라 여기 한 벌만 둔다.
@@ -281,7 +281,7 @@ def _body_snippet(data: Any) -> str:
     return body
 
 
-# ── LLM 호출 실패 시 문서 처리 중단(parse 설정 defaults.llm_call_failure · 요청 error_policy) ──
+# ── LLM 호출 실패 시 문서 처리 중단(parse 설정 validation.checks.llm_call_failure · 요청 error_policy) ──
 #
 # 중단 여부는 요청 스코프 CacheContext 에서 읽는다. 워커 스레드에는 in_current_context 가 컨텍스트
 # 객체를 그대로 옮기므로 어느 스레드에서 판정해도 결과가 같다. 요청 error_policy 는 그대로 두고
@@ -293,9 +293,9 @@ def _body_snippet(data: Any) -> str:
 
 @dataclass(frozen=True)
 class _LlmFailureContext(CacheContext):
-    """LLM 호출 실패 중단 판정과 parse 설정 `defaults.llm_call_failure` 를 함께 실은 요청 컨텍스트."""
+    """LLM 호출 실패 중단 판정과 parse 설정 `validation.checks.llm_call_failure` 를 함께 실은 요청 컨텍스트."""
 
-    llm_call_failure: str = "warn"
+    llm_call_failure: str = "report"
     abort_on_llm_failure: bool = False
 
 
@@ -314,8 +314,8 @@ def with_llm_call_failure(ctx: Any, policy: str) -> Any:
 
 
 def llm_call_failure_configured() -> bool:
-    """이 요청이 parse 설정 `defaults.llm_call_failure: fail` 로 실행 중인가."""
-    return getattr(current_context(), "llm_call_failure", "warn") == "fail"
+    """이 요청이 parse 설정 `validation.checks.llm_call_failure: fail` 로 실행 중인가."""
+    return getattr(current_context(), "llm_call_failure", "report") == "fail"
 
 
 def llm_failure_aborts() -> bool:

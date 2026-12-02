@@ -24,7 +24,7 @@ LLM 재작성이나 문장 병합은 하지 않는다. 원문 의미, 표 구조
 전 구간에 적용한다.
 
 설정은 chunking.text_cleanup 하나뿐이다("off" 기본 | "safe"). 블록으로 쓰면
-`{mode: safe, rules: [...]}` 로 **그 사이트에만 있는 노이즈**를 정규식으로 지울 수 있다
+`{mode: safe, rules: {이름: 규칙, ...}}` 로 **그 사이트에만 있는 노이즈**를 정규식으로 지울 수 있다
 (아래 "패턴 규칙" 절). 규칙도 sanitize 와 같은 자리(청킹 입력)에 걸어야 청크 경계가
 삭제를 반영한다.
 """
@@ -206,16 +206,22 @@ def _map_outside_inline_code(text: str, fn: Callable[[str], str]) -> str:
 #
 #   text_cleanup:
 #     mode: safe
-#     rules:                                        # 순서대로 적용
-#       - {line: "^\\s*목차\\s*$"}                   # 매칭되는 줄을 지운다
-#       - {find: "\\[이미지[^\\]]*\\]", replace: ""}  # 부분 치환
-#       - {chunk: "^본 문서는 참고용"}                # 청크 자체를 버린다
+#     rules:                         # 이름 → 규칙, 적은 순서대로 적용
+#       toc_line:
+#         line: '^\s*목차\s*$'      # 매칭되는 줄을 지운다
+#       image_label:
+#         find: '\[이미지[^\]]*\]'  # 부분 치환(replace 생략 시 삭제)
+#         replace: ''
+#       reference_notice:
+#         chunk: '^본 문서는 참고용'   # 청크 자체를 버린다
 #
-# 키 이름이 곧 액션이다(`action:` 을 하나 더 만들지 않는다).
+# 키 이름이 곧 동작이다(`action:` 을 하나 더 만들지 않는다).
 # ---------------------------------------------------------------------------
 
 RULE_ACTIONS = ("line", "find", "chunk")
 RULES_ATTR = "_text_cleanup_rules"
+# 규칙 이름. 전처리 Studio 가 설정을 점 표기 경로로 펼쳐 보이므로 점·공백이 든 이름은 받지 않는다.
+_RULE_NAME_RE = re.compile(r"[A-Za-z0-9_]+")
 
 # 마크다운 표 행. `line` 규칙이 여기 걸리면 표가 통째로 깨지므로 건너뛴다
 # (표 셀 텍스트에는 `line` 규칙을 아예 태우지 않는다 — `_cell_rules` 참고).
@@ -225,8 +231,9 @@ _TABLE_ROW_RE = re.compile(r"^\s*\|")
 def rules_from_cfg(chunking_cfg: dict) -> tuple:
     """yaml `chunking.text_cleanup.rules` → 컴파일된 규칙 튜플.
 
-    정규식과 액션 이름을 **기동 시** 검증한다(`compile_transforms` 선례). 요청 때 터지면
-    로그만 보고는 어느 설정이 문제인지 알 수 없다.
+    rules 는 규칙 이름 → 규칙 object 이고, 적은 순서(dict 삽입 순서)대로 적용한다. 규칙 이름은
+    오류 메시지에서 위치를 가리키는 데만 쓴다. 정규식과 동작 키를 **기동 시** 검증한다
+    (`compile_transforms` 선례). 요청 때 실패하면 로그만 보고는 어느 설정이 문제인지 알 수 없다.
     """
     cfg = (chunking_cfg or {}).get("text_cleanup")
     if not isinstance(cfg, dict):
@@ -234,14 +241,23 @@ def rules_from_cfg(chunking_cfg: dict) -> tuple:
     raw = cfg.get("rules")
     if raw is None:
         return ()
-    if not isinstance(raw, list):
-        raise ValueError("chunking.text_cleanup.rules 는 목록 필요(각 항목 앞에 '- ')")
+    if isinstance(raw, list):
+        raise ValueError(
+            "chunking.text_cleanup.rules: 목록 형식은 지원하지 않음, 규칙마다 이름을 붙인 형식으로 변경 필요 "
+            "(예: '- {find: ..., replace: ...}' → 'bullet_marks:' 아래 줄에 find: '...', replace: '...')")
+    if not isinstance(raw, dict):
+        raise ValueError("chunking.text_cleanup.rules: 규칙 이름별 object 지정 필요 "
+                         "(예: 'bullet_marks:' 아래 줄에 find: '...')")
 
     compiled: list = []
-    for index, item in enumerate(raw, start=1):
-        where = f"chunking.text_cleanup.rules[{index}]"
+    for name, item in raw.items():
+        where = f"chunking.text_cleanup.rules.{name}"
+        if not isinstance(name, str) or not _RULE_NAME_RE.fullmatch(name):
+            raise ValueError(f"{where}: 규칙 이름은 영문·숫자·밑줄만 사용 가능 (받은 이름={name!r})")
         if not isinstance(item, dict):
-            raise ValueError(f"{where} 는 `{{line: …}}` 같은 object 필요")
+            # rules 바로 아래에 find·replace 를 적은 경우도 여기서 걸린다.
+            raise ValueError(f"{where}: find·line·chunk 중 하나를 담은 object 필요 "
+                             f"(예: '{name}:' 아래 줄에 line: '^목차$')")
         actions = [k for k in item if k in RULE_ACTIONS]
         unknown = sorted(k for k in item if k not in RULE_ACTIONS and k != "replace")
         if unknown:
@@ -250,7 +266,7 @@ def rules_from_cfg(chunking_cfg: dict) -> tuple:
             )
         if len(actions) != 1:
             raise ValueError(
-                f"{where}: 액션 키는 {list(RULE_ACTIONS)} 중 정확히 하나 필요 "
+                f"{where}: 동작 키는 {list(RULE_ACTIONS)} 중 정확히 하나 필요 "
                 f"(받은 값: {actions or '없음'})"
             )
         action = actions[0]
@@ -430,7 +446,7 @@ def _sanitize_value(value, rules: tuple = ()):
 def mode_from_cfg(chunking_cfg: dict) -> str:
     """yaml `chunking:` 섹션에서 text_cleanup 모드를 읽는다(미설정/오타는 off).
 
-    블록 표기(`{mode: safe, rules: […]}`)는 **yaml 에만 있다** — 여기서만 푼다.
+    블록 표기(`{mode: safe, rules: {…}}`)는 **yaml 에만 있다** — 여기서만 푼다.
     `resolve_mode` 는 요청 kwargs 도 타는데, kwargs 로 dict 를 받아 주면 `rules` 는
     아무도 안 읽는(기동 시 컴파일본만 쓴다) 반쪽 계약이 생긴다.
 

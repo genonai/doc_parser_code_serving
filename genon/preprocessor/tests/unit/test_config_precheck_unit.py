@@ -111,6 +111,9 @@ def test_precheck_passes_on_shipped_resource():
         (lambda c: c["fields"].update({"title": {"alias": ["제목"]}}), "예약 필드"),
         (lambda c: (c.update({"source": {"kind": "html"}, "fields": {"Q": {"select": "p >>"}}}),
                     c.pop("body")), "CSS selector 해석 실패"),
+        # source.pre.markdown 안쪽 블록도 기동과 같은 컴파일러로 본다(heading_metadata 키 오타)
+        (lambda c: c.update({"source": {"kind": "document", "pre": {"markdown": {
+            "heading_metadata": {"header_form": "context_path"}}}}}), "heading_metadata 미지원 키"),
     ],
 )
 def test_precheck_detects_blocking_problems(tmp_path, mutate, expect):

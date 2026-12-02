@@ -110,7 +110,7 @@
 
 기본 전처리기 서비스용으로는 이 키 중 자주 고치는 것만 남긴 간이 설정 `resource/chunk_config_simple.yaml` 을 제공합니다.
 
-섹션은 5개뿐입니다: `defaults` / `chunking` / `table_image` / `output` / `guardrail`.
+섹션은 6개뿐입니다: `defaults` / `chunking` / `validation` / `table_image` / `output` / `guardrail`.
 
 ### `chunking`
 
@@ -123,10 +123,11 @@
 | `include_chunk_header` | `true` | 청크 선두 `HEADER: <섹션 경로>` 라인. `character` 에서는 붙지 않음 |
 | `character.chunk_overlap` | `0` | `character` 모드 전용 overlap. 음수이면 기동 실패, `chunk_size` 이상이면 0 |
 | `text_cleanup` | `off` | `safe` 로 켜면 문자 노이즈 제거 + 사이트 규칙 |
-| `validation` | 블록이 없으면 꺼짐. 표준·monimo 설정은 켜짐(`action: drop`) | 이상 청크 검증. [이상 청크 검증](#이상-청크-검증) 참조 |
 | `tokenizer_type` | `char` | `char`=문자 수 / `huggingface`=토큰 수 |
 | `tokenizer_path` · `tokenizer_id` | — | `huggingface` 모드에서만 사용. 경로가 없으면 HF ID 로 폴백 |
 | `recursive.chunk_overlap` | `100` | parse-format 경로 전용 overlap |
+
+이상 청크 검증은 `chunking` 밖 최상단 `validation` 블록입니다. [이상 청크 검증](#이상-청크-검증) 참조.
 
 > ⚠️ **`chunk_size` 의 유효 하한이 경로마다 다릅니다.** docling 경로만 1024 로 보정되고
 > parse-format(행/텍스트) 경로는 보정이 없습니다. `chunk_size: 300` 을 주면 docling 문서는
@@ -220,7 +221,7 @@
   - 붙인 청크의 텍스트(제목 포함)는 본문에 그대로 이어붙습니다. 경로가 5개를 넘으면 `HEADER:` 가
     `… 외 N개` 로 줄어들어, 경로만으로는 제목이 남지 않기 때문입니다.
   - 표 청크(`table_as_chunk: true`)도 `chunk_size` 안이면 붙일 곳이 됩니다. 표 청크 자체는 짧아도 병합하지 않습니다.
-  - 이상 청크 검증(`validation.action: drop`)에서 버려질 청크는 건너뛰고 그 다음 청크에 붙습니다.
+  - 이상 청크 검증(`validation.checks` 의 `drop`·`fail`)에서 버려질 청크는 건너뛰고 그 다음 청크에 붙습니다.
     붙이면 정상 본문이 불량 청크와 함께 버려지기 때문입니다.
   - 묶음 끝에 다음 섹션의 제목만 있는 청크가 있으면, 묶음째 다음 청크에 들어가지 못할 때 제목만
     다음 청크 앞에 붙여 자기 섹션과 함께 둡니다.
@@ -293,77 +294,115 @@ custom_fields `body.merge_short` → 청커 설정 `chunking.short_chunk_size` �
 chunking:
   text_cleanup:
     mode: safe
-    rules:                                        # 적은 순서대로 적용
-      - {line: "^\\s*목차\\s*$"}                   # 매칭되는 줄을 지운다
-      - {find: "\\[이미지[^\\]]*\\]", replace: ""}  # 부분 치환(replace 생략 시 삭제)
-      - {chunk: "^본 문서는 참고용"}                # 청크를 통째로 버린다
+    # 규칙 이름 → 규칙. 적은 순서대로 적용
+    rules:
+      toc_line:
+        # 매칭되는 줄을 지운다
+        line: '^\s*목차\s*$'
+      image_label:
+        # 부분 치환(replace 생략 시 삭제)
+        find: '\[이미지[^\]]*\]'
+        replace: ''
+      reference_notice:
+        # 청크를 통째로 버린다
+        chunk: '^본 문서는 참고용'
 ```
 
+- 규칙마다 이름(영문·숫자·밑줄)을 붙이고, 동작 키 `find`·`line`·`chunk` 중 정확히 하나를 적습니다.
+  `replace` 는 `find` 와만 씁니다. 오류 메시지는 `chunking.text_cleanup.rules.<이름>` 으로 위치를 알립니다.
+- 정규식은 작은따옴표로 감쌉니다. 작은따옴표 안에서는 역슬래시를 한 번만 씁니다(`'\s'`). 큰따옴표로 감싸면
+  `"\\s"` 처럼 두 번 써야 합니다.
+- 예전 목록 형식(`- {find: ..., replace: ...}`)은 기동 시 실패합니다. 항목마다 이름을 붙여 위 형식으로 옮깁니다.
 - `line`/`find` 는 **청킹 입력**에 적용됩니다 — 그래야 삭제가 청크 경계와 `n_char` 에 반영됩니다.
   `chunk` 만 출력 단계에서 판정합니다.
 - 코드 블록(``` 펜스·인라인 백틱)과 마크다운 표 행은 규칙을 **타지 않습니다.**
-- 잘못된 정규식·모르는 액션 키는 요청 때가 아니라 **기동 시** 실패합니다.
+- 잘못된 정규식·모르는 동작 키는 요청 때가 아니라 **기동 시** 실패합니다.
 - **규칙을 켜면 청크 본문이 바뀌므로 재색인이 필요합니다.**
 
 ---
 
 ## 이상 청크 검증
 
-`chunking.validation` 을 켜면 **유효 내용이 없거나, 지나치게 짧거나, 반복·문자 손상이 심한 청크**를
+설정 파일 최상단 `validation` 블록에 검사를 적으면 **유효 내용이 없거나, 지나치게 짧거나, 반복·문자 손상이 심한 청크**를
 적재 대상에서 뺍니다. 판정마다 사유와 근거 수치가 로그에 남습니다.
 
 ```yaml
-chunking:
-  validation:
-    enable: true
-    action: drop                # 기본 검사에 걸린 chunk 의 처리. report(기본) | drop | fail
-    checks:                     # 검사별 처리. 적은 검사는 action 대신 이 값을 씀
-      char_stutter: fail        # disabled | report | drop | fail
-      foreign_script: report
-    by_doc_type:                # doc_type 별로 위 값을 덮어씀
-      product_slf: {action: fail}
-      faq: {checks: {min_chars: disabled}}
-    max_chars: 7000             # 출력 청크 글자 수 상한. 적지 않으면 검사하지 않음. 넘어도 버리지 않고 보고만 함
+# chunking 과 같은 들여쓰기(최상단)
+validation:
+  checks:                       # 검사 이름: 처리. 적은 검사만 동작
+    blank: drop
+    no_content: drop
+    broken_chars: drop
+    repetition: drop
+    min_chars: drop
+    char_stutter: fail
+    foreign_script: report
+    max_chars: report           # disabled | report 만. report 면 limits.max_chars.count 필수
+  # drop 검사에 걸리면 그 chunk 대신 문서 전체를 보류할 문서유형(chunk 요청의 doc_type)
+  drop_whole_document: [product_slf, product_ssf]
+  limits:                       # 판정 기준 숫자(고급). 판정 기준값 절 참조
+    max_chars:
+      count: 7000
 ```
 
-처리 방식은 세 단어로 통일합니다. 검사를 끌 때만 `disabled` 를 씁니다.
+처리 방식은 네 단어입니다.
 
 | 값 | 걸린 청크 | 문서 |
 |---|---|---|
 | `disabled` | 검사하지 않음 | - |
 | `report` | 그대로 두고 로그와 [응답 요약](#응답-요약)에만 기록 | 적재 |
-| `drop` | 그 청크만 적재에서 뺌(warning 로그) | 남은 청크로 적재, 전부 빠지면 실패 |
-| `fail` | - | 문서 전체 실패(보류) |
+| `drop` | 그 청크만 적재에서 뺌(warning 로그). 요청 `doc_type` 이 `drop_whole_document` 에 있으면 문서 실패 | 남은 청크로 적재, 전부 빠지면 실패 |
+| `fail` | - | 문서 전체 실패(보류). `drop_whole_document` 와 무관 |
 
-- **값을 정하는 순서:** `by_doc_type` 의 값을 먼저 덮어씁니다. 일반 키는 바꾸고 `checks` 는 검사 이름 단위로
-  합칩니다. 그다음 `checks` 에 적은 검사는 그 값을, 적지 않은 기본 검사는 `action` 을 씁니다.
-  `char_stutter`·`foreign_script` 는 적지 않으면 검사하지 않습니다.
-  - 그래서 위 예에서 `product_slf` 는 기본 검사에 걸리면 문서 실패이지만 `foreign_script` 는 기록만 합니다.
-- **여러 검사에 걸리면** 가장 무거운 처리를 따릅니다: `fail` > `drop` > `report`.
+- **적은 검사만 동작합니다.** `checks` 에 적지 않은 검사는 `disabled` 입니다. 표준 설정은 기본 검사 5개
+  (`blank`·`no_content`·`broken_chars`·`repetition`·`min_chars`)를 `drop` 으로 적었고, `char_stutter`·`foreign_script`·
+  `max_chars` 는 주석 예시로만 두었습니다.
+- **동작하는 검사가 없으면 검증하지 않습니다.** 블록이 없거나 모든 검사가 `disabled` 면 판정·로그·[응답 요약](#응답-요약)이
+  모두 없고, 메타 필드 대조(`missing_fields`)도 하지 않습니다. `max_chars: report` 하나만 적어도 검증은 실행됩니다.
+- **여러 검사에 걸리면** 실제로 판정한 검사들 중 가장 무거운 처리를 따릅니다: `fail` > `drop` > `report`.
+  단 `blank` 에 걸리면 다른 기본 검사를, `no_content` 에 걸리면 길이·반복·손상 검사를 판정하지 않습니다.
+  예: 빈 본문에 `blank: report`, `min_chars: fail` 이면 `blank` 로 기록만 합니다.
+- **`drop_whole_document`** 는 문서유형 이름 목록입니다(대소문자·앞뒤 공백 무시). 문서 하나를 여러 청크로 나누는
+  유형은 일부만 빠지면 내용이 끊기므로 여기에 넣어 문서 단위로 보류합니다. 청커 요청의 `doc_type` 파라미터로
+  고르므로, 요청에 `doc_type` 이 없거나 이름이 다르면 그 청크만 뺍니다. 검사별·기준값의 문서유형별 변경은 없습니다.
 - 값은 따옴표 없이 적어도 되는 단어만 씁니다. `off`·`no` 는 YAML 이 `false` 로 읽어 기동 오류가 납니다.
 
-블록이 없거나 `enable: false` 면 검증하지 않습니다. 판정 기준 숫자는 [판정 기준값](#판정-기준값)에 있으며 보통은
-바꾸지 않습니다.
+판정 기준 숫자는 [판정 기준값](#판정-기준값)에 있으며 보통은 바꾸지 않습니다.
 
-`faq` 예시처럼 짧은 답이 정상인 문서 유형은 `min_chars: disabled` 로 완화합니다. 행 청크는 원래 길이 하한이
-0 이라 이 완화는 문서·평문 청크(예: 단독 청크로 나온 `없음`)에 적용됩니다. `by_doc_type` 은 청커 요청의
-`doc_type` 파라미터로 고르므로, 요청에 `doc_type` 이 없거나 이름이 다르면 공통 값을 씁니다.
+### 예전 설정 옮기기
+
+예전 `chunking.validation` 블록과 `enable`·`action`·`by_doc_type`·숫자 `max_chars` 는 기동 시 실패하며 옮길 위치를
+알려 줍니다. 이름만 바꾸면 되는 것이 아니므로 아래 표대로 옮깁니다. 새 위치와 옛 위치를 함께 둘 수 없습니다.
+
+| 예전 설정 | 새 설정 |
+|---|---|
+| `chunking.validation:` 블록 | 최상단 `validation:` 블록(`chunking` 과 같은 들여쓰기) |
+| `enable: false` | `validation` 블록 삭제(또는 모든 검사 `disabled`) |
+| `enable: true` + `action: <값>` | `checks` 에 기본 검사 5개(`blank`·`no_content`·`broken_chars`·`repetition`·`min_chars`)를 각각 `<값>` 으로 적음. 이미 `checks` 에 적은 검사는 그 값 유지 |
+| `checks.char_stutter`·`checks.foreign_script` | 그대로 |
+| `by_doc_type: {<유형>: {action: fail}}` | `drop_whole_document` 목록에 `<유형>` 추가(기본 검사가 `drop` 일 때 같은 결과) |
+| `by_doc_type` 의 그 밖의 값(`action: report`, `checks`, `limits`) | 지원하지 않음. 공통 `checks`·`limits` 로 정리 |
+| `max_chars: 7000` | `checks.max_chars: report` + `limits.max_chars.count: 7000` |
+
+- `by_doc_type` 에서 `action: fail` 이던 유형이라도 공통 `checks` 에 `drop` 이 아닌 값으로 적은 검사가 있었으면
+  결과가 달라질 수 있으므로, 문서유형별 최종 처리를 비교한 뒤 옮깁니다.
+- 응답 요약의 `action` 필드는 `drop_scope` 로 바뀌었습니다([응답 요약](#응답-요약)).
 
 ### 판정 사유
 
-사유 코드가 곧 `checks` 의 검사 이름입니다. 한 청크가 여러 검사에 걸리면 가장 무거운 처리를 가진 검사가 대표
-사유이고, 처리가 같으면 아래 순서의 앞 검사가 대표 사유입니다. 나머지는 로그의 `extra` 에 남습니다.
+사유 코드가 곧 `checks` 의 검사 이름입니다. 한 청크가 여러 검사에 걸리면 판정한 검사들 중 가장 무거운 처리를 가진
+검사가 대표 사유이고, 처리가 같으면 아래 순서의 앞 검사가 대표 사유입니다. 나머지는 로그의 `extra` 에 남습니다.
 `blank` 면 다른 기본 검사를, `no_content` 면 3~5번을 따로 세지 않습니다.
 
 | 순서 | 사유 | 판정 | 근거 예 |
 |---|---|---|---|
-| 0 | `char_stutter` | 한글·한자에서 같은 글자가 3회 이상 이어진 덩어리가 2개 이상 붙어 있음(`무무무무배배배배`). 제목(HEADER 줄)까지 포함해 봅니다. `checks` 에 적어야 검사합니다 | 같은 글자 3회 이상 반복 2구간 연속 |
+| 0 | `char_stutter` | 한글·한자에서 같은 글자가 3회 이상 이어진 덩어리가 2개 이상 붙어 있음(`무무무무배배배배`). 제목(HEADER 줄)까지 포함해 봅니다 | 같은 글자 3회 이상 반복 2구간 연속 |
 | 1 | `blank` | 본문이 공백뿐 | 본문 없음 |
 | 2 | `no_content` | 내용 문자(글자·숫자, 언어 무관) 0자 | 내용 문자 0자 |
 | 3 | `broken_chars` | 깨진 문자(U+FFFD, 제어 문자, `GLYPH<…>`, 잘못된 인코딩으로 바뀐 한글 `占쏙옙`·`ë³´í—˜`) 개수 ≥ 3 **그리고** 점유율 ≥ 0.3 | 깨진 문자 100자 / 101자(99%) |
 | 4 | `repetition` | 동일 문자 연속·동일 줄·동일 문구 연속 중 하나가 10회 이상 **그리고** 중복 점유율 ≥ 0.5 | 동일 문구 29회, 중복 93% |
 | 5 | `min_chars` | 내용 문자 수 < 하한(문서·평문 청크 4, 행·표 청크 0) | 내용 문자 1자 < 하한 4자 |
-| 6 | `foreign_script` | 한 낱말 안에 한글과 다른 문자체계 글자가 함께 있음(`保険나이`), 또는 다른 문자체계 글자가 10자 이상. 다른 문자체계는 가나·키릴·아랍·히브리·태국·인도계 문자 등 실제 언어의 글자와 KS X 1001 에 없는 한자이며, 숫자·구두점·기호·사용자 영역 문자와 특정 언어를 가리키지 않는 글자(수식 글자 `ʼ`·`ˆ`, 단위 기호 `ℓ`·`Ω`, 반각 한글 자모, 미할당 코드포인트)는 세지 않습니다. 제목(HEADER 줄)도 포함해 봅니다. `checks` 에 적어야 검사합니다 | 한글과 다른 문자체계가 섞인 낱말 1개, 다른 문자체계 2자(하한 10자) |
+| 6 | `foreign_script` | 한 낱말 안에 한글과 다른 문자체계 글자가 함께 있음(`保険나이`), 또는 다른 문자체계 글자가 10자 이상. 다른 문자체계는 가나·키릴·아랍·히브리·태국·인도계 문자 등 실제 언어의 글자와 KS X 1001 에 없는 한자이며, 숫자·구두점·기호·사용자 영역 문자와 특정 언어를 가리키지 않는 글자(수식 글자 `ʼ`·`ˆ`, 단위 기호 `ℓ`·`Ω`, 반각 한글 자모, 미할당 코드포인트)는 세지 않습니다. 제목(HEADER 줄)도 포함해 봅니다 | 한글과 다른 문자체계가 섞인 낱말 1개, 다른 문자체계 2자(하한 10자) |
 
 정상 청크를 빼지 않는 것이 우선이라, 아래는 판정에서 보호합니다.
 
@@ -398,15 +437,15 @@ chunking:
 
 ```json
 {"code": 0, "errMsg": "success", "data": [ ... ],
- "chunk_validation": {"action": "drop", "count": 3, "reasons": {"min_chars": 2, "repetition": 1},
+ "chunk_validation": {"drop_scope": "chunk", "count": 3, "reasons": {"min_chars": 2, "repetition": 1},
   "items": [{"index": 7, "page": 4, "reason": "min_chars",
              "message": "본문이 지나치게 짧음(글자·숫자 1자, 최소 4자)", "preview": "1."}]}}
 ```
 
 | 필드 | 설명 |
 |---|---|
-| `action` | 그 문서에 적용된 `action` 설정값(`report`·`drop`·`fail`)입니다. 청크마다의 처리는 검사별 값(`checks`)을 따르므로, `checks` 에 `report` 로 적은 검사로만 걸린 청크는 `drop`·`fail` 이어도 `data` 에 남아 있습니다. `fail` 인데 성공 응답이 왔다면 `report` 검사로만 걸린 경우입니다 |
-| `count` | 판정에 걸린 청크 전체 건수 |
+| `drop_scope` | 그 문서에 적용된 drop 범위 설정입니다. `chunk`=drop 검사에 걸린 청크만 뺌, `document`=요청 `doc_type` 이 `drop_whole_document` 에 있어 drop 검사에 걸리면 문서 실패. 처리 결과가 아니라 설정 정보이므로, `document` 인데 성공 응답이 왔다면 `report` 검사로만 걸린 경우입니다 |
+| `count` | 판정에 걸린 청크 건수(판정 기록 건수). 제외한 청크 수가 아닙니다 — `report` 로 기록만 한 청크도 셉니다 |
 | `reasons` | 사유 코드별 건수. `items` 가 20건에서 잘려도 전체 분포를 알 수 있습니다. 합계는 `count` 와 같습니다 |
 | `items` | 판정 순서로 최대 20건 |
 | `index` | 원래 청크 순번(0부터). 로그 `[chunk_validation]` 줄의 `index` 와 같아 같은 페이지의 청크도 구분됩니다. 훅이 새로 만든 청크는 `edit_output` 결과 목록에서의 위치입니다 |
@@ -418,7 +457,7 @@ chunking:
 | `missing_fields` | 파서가 실어 보낸 메타 중 청크에 실리지 않은 필드와 건수(예: `{"i_page": 2}`). 있을 때만 실립니다. 아래 참조 |
 | `max_length` | `max_chars` 를 넘은 출력 청크. `{"limit": 상한, "count": 건수, "items": [{"index", "page", "n_char"}]}`(최대 20건). 있을 때만 실립니다 |
 
-`missing_fields` 는 청크를 버리지 않는 보고 항목이며 `action` 과 무관합니다. 훅(`edit_output` 포함)이 끝난 뒤
+`missing_fields` 는 청크를 버리지 않는 보고 항목이며 `drop_scope` 와 무관합니다. 동작하는 검사가 하나라도 있을 때만 대조합니다. 훅(`edit_output` 포함)이 끝난 뒤
 최종 출력 청크의 값을 파서가 실어 보낸 메타와 대조합니다.
 
 - 행 청크: 행 메타(목표 필드)가 그 청크에 같은 값으로 실리지 않은 경우(예약 값에 덮어써짐, 훅이 지움 등). 청크마다 셉니다.
@@ -427,10 +466,10 @@ chunking:
 - 버려진 청크와 훅이 새로 만든 청크(출처를 알 수 없음)는 대조하지 않습니다. 목록·객체 값과 그 JSON 문자열, 숫자와
   숫자 문자열처럼 표기만 다른 값은 같은 값으로 봅니다.
 
-`max_length` 도 청크를 버리지 않는 보고 항목이며 `action` 과 무관합니다. 접두(`HEADER:` 등)를 포함한 출력 본문의
+`max_length` 도 청크를 버리지 않는 보고 항목이며 `drop_scope` 와 무관합니다(`checks.max_chars: report` 일 때만). 접두(`HEADER:` 등)를 포함한 출력 본문의
 글자 수로 잽니다. 행 청크, 분할할 수 없는 표 행, `[AUDIO]`·`[DA]` 단일 청크처럼 `chunk_size` 를 넘을 수 있는 청크를
 임베딩 전에 찾기 위한 것입니다. 상한은 임베딩 모델의 입력 한도(토큰)를 글자 수로 환산해 정합니다. 표준·사이트
-설정은 이 값을 넣지 않았습니다(0).
+설정은 켜지 않았습니다.
 
 목표 필드명이 예약 이름과 겹치는 설정은 기동 시 막히므로, 이 항목은 기동 검증을 거치지 않은 메타(외부에서
 만든 파서 결과, 훅이 넣은 값 등)에서 나타납니다. LLM 이 값을 만들지 못해 null 로 남은 필드는 세지 않습니다.
@@ -448,24 +487,24 @@ chunking:
 
 ### 모드 전환 절차
 
-표준·monimo 설정은 `action: drop` 입니다. 새 현장에서 기준을 먼저 확인하려면 아래 순서를 따릅니다.
+표준·monimo 설정은 기본 검사 5개가 `drop` 입니다. 새 현장에서 기준을 먼저 확인하려면 아래 순서를 따릅니다.
 
-1. `action: report` 로 배포합니다. 청크는 그대로 적재되고 판정은 로그와 [응답 요약](#응답-요약)에 남습니다.
+1. 기본 검사 5개를 `report` 로 적어 배포합니다. 청크는 그대로 적재되고 판정은 로그와 [응답 요약](#응답-요약)에 남습니다.
 2. 로그에서 `[chunk_validation]` 줄을 모아 걸린 청크와 근거를 검토합니다. 정상 청크가 걸렸으면
-   `by_doc_type` 으로 그 문서 유형만 완화하거나 그 검사를 `report`·`disabled` 로 둡니다.
-3. 기준에 합의한 뒤 `action: drop` 으로 바꿉니다.
+   그 검사를 `report`·`disabled` 로 두거나 [판정 기준값](#판정-기준값)을 조정합니다.
+3. 기준에 합의한 뒤 `drop` 으로 바꾸고, 문서 단위로 보류할 문서유형은 `drop_whole_document` 에 넣습니다.
 
 로그는 청크마다 한 줄(처리, 파일명, 원래 순번, 페이지, 검사 시점, 사유, 측정값, 임계값)과 문서마다
-한 줄(입력·판정·제외·생존 건수, 사유별 건수, 판정률, 청크가 모두 걸린 페이지)입니다. 로그에는 본문을
+한 줄(`drop_scope`, 입력·판정·제외·생존 건수, 사유별 건수, 판정률, 청크가 모두 걸린 페이지)입니다. 로그에는 본문을
 남기지 않습니다. 출력 본문의 앞부분은 응답 요약의 `preview` 에만 실립니다.
 
 ### 실패 처리
 
-| 상황 | `report` | `drop` | `fail` |
-|---|---|---|---|
-| 일부 청크 불량 | 전부 반환, 로그·응답 요약 기록 | 해당 청크 제외 후 반환, 로그·응답 요약 기록 | 문서 실패 `CHUNK_REJECTED` |
-| 전부 불량 | 전부 반환, 로그·응답 요약 기록 | 문서 실패 `CHUNK_ALL_REJECTED` | 문서 실패 `CHUNK_REJECTED` |
-| 판정기 오류 | 전부 반환, 오류 로그 기록 | 문서 실패 `CHUNK_VALIDATION_ERROR` | 같음 |
+| 상황 | `report` | `drop` | `drop`(`drop_whole_document` 문서유형) | `fail` |
+|---|---|---|---|---|
+| 일부 청크 불량 | 전부 반환, 로그·응답 요약 기록 | 해당 청크 제외 후 반환, 로그·응답 요약 기록 | 문서 실패 `CHUNK_REJECTED` | 문서 실패 `CHUNK_REJECTED` |
+| 전부 불량 | 전부 반환, 로그·응답 요약 기록 | 문서 실패 `CHUNK_ALL_REJECTED` | 문서 실패 `CHUNK_REJECTED` | 문서 실패 `CHUNK_REJECTED` |
+| 판정기 오류 | 전부 반환, 오류 로그 기록 | 문서 실패 `CHUNK_VALIDATION_ERROR` | 같음 | 같음 |
 
 - 표의 열은 걸린 청크에 적용된 처리입니다. 판정기 오류는 `drop`·`fail` 인 검사가 하나라도 있으면 문서 실패입니다.
 - 초기 검사에서 기록만 한 청크라도 훅이 바꾼 출력 본문이 `drop`·`fail` 검사에 걸리면 그 처리를 따릅니다.
@@ -480,17 +519,18 @@ chunking:
 | 코드서빙 서비스(`/chunker`) | `[chunker] ChunkValidationError: CHUNK_ALL_REJECTED: 모든 청크가 …` | `error_type: ChunkValidationError`, `tag`, `file_path`, `traceback` |
 
 - 검증 키는 **요청 파라미터로 바꿀 수 없습니다.** `text_cleanup=off` 요청에서도 검증은 그대로입니다.
-  `CONFIG_BY_DOC_TYPE` 에 적어도 건너뜁니다 — doc_type 별 차등은 `by_doc_type` 으로 합니다.
-- 오기입(음수, 정수 자리의 true/false, 0~1 밖의 비율, 모르는 키·검사, 모르는 처리 값)은 **기동 시** 실패합니다.
-  `enable: false` 여도 검사합니다. 예전 키(`fail_on_any`·`fail_reasons`·`report_reasons`·`stutter_min_run`·`foreign_min_count`·
-  `min_chars` 등)를 적으면 새 위치를 알려 주며 실패합니다. 예: `chunking.validation.fail_on_any: 지원하지 않는 키임, chunking.validation.action: fail 로 지정 필요`
+  `CONFIG_BY_DOC_TYPE` 에 적어도 건너뜁니다 — 문서유형별 차등은 `drop_whole_document` 로만 합니다.
+- 오기입(음수, 정수 자리의 true/false, 0~1 밖의 비율, 모르는 키·검사, 모르는 처리 값, `max_chars` 의 `drop`·`fail`,
+  `max_chars: report` 인데 `limits.max_chars.count` 없음, 목록이 아닌 `drop_whole_document`)은 **기동 시** 실패합니다.
+  모든 검사가 `disabled` 여도 검사합니다. 예전 위치·키를 적으면 옮길 방법을 알려 주며 실패합니다([예전 설정 옮기기](#예전-설정-옮기기)).
+  예: `validation.action: 지원하지 않는 키임, validation.checks 에 기본 검사 5개(blank·no_content·broken_chars·repetition·min_chars)를 각각 그 값으로 지정 필요`
 - 오디오(`[AUDIO]`)·legacy 표(`[DA]`) 단일 청크는 검증하지 않습니다. 단 `char_stutter`·`foreign_script` 는 문서 유형과
   상관없이 적용하므로 이 청크도 판정합니다.
 
 ### 판정 기준값
 
-운영 원천으로 오탐·미탐을 확인한 경우에만 바꿉니다. 아래가 기본값이며 `validation` 안이나 `by_doc_type.<유형>`
-안에 적습니다(항목 단위로 덮어씁니다). 검사를 켜고 끄는 것은 `checks` 가 하고, 이 값은 기준만 바꿉니다.
+운영 원천으로 오탐·미탐을 확인한 경우에만 바꿉니다. 아래가 기본값이며 `validation.limits` 에
+적습니다(항목 단위로 덮어씁니다). 검사를 켜고 끄는 것은 `checks` 가 하고, 이 값은 기준만 바꿉니다.
 오탐이 나면 먼저 그 검사를 `report` 로 낮추고, 기준값은 표본을 확인한 뒤 바꿉니다.
 
 ```yaml
@@ -500,10 +540,12 @@ chunking:
       broken_chars: {count: 3, share: 0.3}     # 깨진 문자 수 하한 그리고 점유율 하한
       char_stutter: {run: 3}                   # 같은 글자 반복 횟수(2 이상). 이런 덩어리가 2개 이상 붙으면 걸림
       foreign_script: {count: 10}              # 다른 문자체계 글자 수 하한(1 이상). 한 낱말 안 혼합은 수와 무관하게 걸림
+      max_chars: {count: 7000}                 # 출력 청크 글자 수 상한(1 이상). 기본값 없음, checks.max_chars: report 면 필수
 ```
 
 - `text` 는 문서·평문 청크, `row` 는 레코드(행) 청크, `table` 은 표가 든 청크입니다. 코드·수식 청크는 하한을 적용하지 않습니다.
 - `share` 는 0~1 비율, 나머지는 정수입니다.
+- 기준값만 적어서는 검사가 켜지지 않습니다. `max_chars.count` 도 `checks.max_chars: report` 가 없으면 쓰지 않습니다.
 
 ### 판정 기준의 근거
 

@@ -34,6 +34,10 @@ NULL_SENTINEL = "\x00__CF_NULL__\x00"
 # 문자열 "9"와 정수 9를 구분하면서 parse→chunk API 경계를 왕복하기 위한 표식.
 # 표식 없는 기존 KeyValueItem은 종전 normalize_metadata_value 규칙으로 계속 읽는다.
 JSON_VALUE_SENTINEL = "\x00__CF_JSON__\x00"
+# parse 가 청커에 넘기는 문서 내부 제어 값의 키. vector 필드·metadata 로 나가면 안 되므로
+# extract_metadata_from_document 가 기본으로 뺀다(processing/common/section_header_paths.py).
+SECTION_HEADER_PATHS_KEY = "_section_header_paths"
+INTERNAL_METADATA_KEYS = frozenset({SECTION_HEADER_PATHS_KEY})
 
 
 # 추출 메타데이터 → typed 벡터 필드 변환의 기본값.
@@ -128,7 +132,7 @@ _COMPACT_DATE6_RE = re.compile(r"^\s*(\d{2})(\d{2})(\d{2})\s*$")
 _SHORT_DATE_RE = re.compile(r"^\s*(\d{2})\s*[-./]\s*(\d{1,2})\s*[-./]\s*(\d{1,2})\s*$")
 
 
-def transform_date_int(value: Any, *, on_error: Any = 0) -> Any:
+def transform_date_int(value: Any, *, on_error: Any = 0, on_empty: Any = 0) -> Any:
     """date_int 변환기: 날짜 텍스트/정수를 YYYYMMDD 정수로 변환. 옛 이름 `date_int_flex` 는 별칭이다.
 
     `parse_created_date` 는 `\\d{4}` 연도만 인식해 "26.07.01" 을 2601 년으로도,
@@ -140,11 +144,18 @@ def transform_date_int(value: Any, *, on_error: Any = 0) -> Any:
     월/일이 실제 날짜가 아니면(예: "202699") 정규화하지 않고 기존 경로로 넘긴다.
 
     `on_error` 는 입력이 있는데 날짜를 만들지 못했을 때 남길 값이다(기본 0). 빈 입력(None,
-    공백뿐인 문자열, `parse_created_date` 가 빈 값으로 보는 "None")은 대상이 아니며 항상 0 이다.
+    공백뿐인 문자열, `parse_created_date` 가 빈 값으로 보는 "None")은 대상이 아니다. None 과
+    "None" 은 항상 0, 공백뿐인 문자열은 `on_empty` 를 따른다.
     "값이 없음"과 "해석 실패"를 구분해야 `{name: date_int, on_error: 99991231}` 이 종료일 없는
     값과 기간 정보가 없는 값을 갈라 낸다.
+
+    `on_empty` 는 값이 빈 문자열(공백뿐 포함)일 때 남길 값이다(기본 0). None(값 없음)은 대상이
+    아니다 — 원천이 값을 비워 보낸 경우(판매 중인 상품의 `sales_end_date: ""`, `~` 뒤가 빈 기간)와
+    원천에 값이 없는 경우를 가른다.
     """
-    if value is None or (isinstance(value, str) and value.strip() in ("", "None")):
+    if isinstance(value, str) and not value.strip():
+        return on_empty
+    if value is None or (isinstance(value, str) and value.strip() == "None"):
         return 0
     if isinstance(value, bool):
         # bool 은 int 의 하위형이라 그대로 두면 True 가 1 로 통과한다.
@@ -494,7 +505,7 @@ def render_field_text(
     if detected == "html_inline":
         # 필드 값 전체가 인라인 조각일 때 홀로 쓰인 `<BR>` 은 제목을 화면 폭에 맞춰 넘긴
         # 줄넘김이므로 공백으로 잇는다(옛 `html_text` 의 결과와 같다). 연달아 쓴 `<BR><BR>` 은
-        # 본문의 문단 구분(stock_insight detail_desc)이므로 빈 줄로 남긴다. JSON 리프 안의
+        # 본문의 문단 구분(chartview_sss detail_desc)이므로 빈 줄로 남긴다. JSON 리프 안의
         # `<BR>` 은 `_leaf_text` 가 따로 처리하므로 바뀌지 않는다.
         text = _BR_RUN_RE.sub(lambda m: " " if len(_BR_RE.findall(m.group())) == 1 else "\n\n",
                               str(value))
@@ -553,7 +564,7 @@ VALUE_TRANSFORMS: dict[str, Callable[[Any], Any]] = {
 
 
 # ── 인자를 받는 변환기 ───────────────────────────────────────────────────────
-# 위 값 변환기는 인자를 받지 않아(date_int 의 on_error 제외) "값에서 숫자만 남긴다",
+# 위 값 변환기는 인자를 받지 않아(date_int 의 on_error·on_empty 제외) "값에서 숫자만 남긴다",
 # "패턴으로 잘라낸다" 같은 흔한 요건을 표현하지 못했다. 그때마다 이 파일에 함수를 추가해 왔는데, 그게 곧 "새 요건 = 코드 수정"의
 # 주된 통로였다. 설정에서 인자를 줄 수 있으면 그 통로가 닫힌다.
 #
@@ -822,8 +833,20 @@ def normalize_metadata_value(value: Any) -> Any:
     return stripped
 
 
-def extract_metadata_from_document(document: "DoclingDocument") -> dict[str, Any]:
-    """docling 문서의 KeyValueItem 들에서 key→value 메타데이터를 일반적으로 추출."""
+def extract_metadata_from_document(
+    document: "DoclingDocument", include_internal: bool = False,
+) -> dict[str, Any]:
+    """docling 문서의 KeyValueItem 들에서 key→value 메타데이터를 일반적으로 추출.
+
+    ``INTERNAL_METADATA_KEYS`` 는 문서 내부 제어 값이라 ``include_internal`` 일 때만 돌려준다.
+    """
+    metadata = _extract_all_metadata(document)
+    if include_internal:
+        return metadata
+    return {k: v for k, v in metadata.items() if k not in INTERNAL_METADATA_KEYS}
+
+
+def _extract_all_metadata(document: "DoclingDocument") -> dict[str, Any]:
     metadata: dict[str, Any] = {}
     for kv_item in getattr(document, "key_value_items", []) or []:
         graph = getattr(kv_item, "graph", None)

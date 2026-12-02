@@ -1,7 +1,7 @@
-# stock_insight(삼성증권 AI 차트뷰 종목별 분석) custom_fields
+# AI차트뷰(증권) — chartview_sss custom_fields
 
 schema: v2
-doc_type: stock_insight
+doc_type: chartview_sss
 source:
   kind: records
   pre:

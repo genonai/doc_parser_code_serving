@@ -5,7 +5,7 @@
 EnrichmentConfig 변환만 수행하므로 GitHub CI(내부망 미접근)에서도 안전하게 동작한다.
 
 고정 대상:
-- defaults.log_level (int)            — `config yaml 에 log_lavel 추가`
+- defaults.log_level (int)            — `config yaml 에 log_lavel 추가` (activity 설정은 common.log_level)
 - ocr.paddle.ocr_endpoint (위치/존재) — `paddle ocr endpoint 옵션 위치 변경`
 - layout.genos_layout.max_completion_tokens (int) — `layout max token 값 늘림`
 - enrichment 프롬프트 구조 (toc/metadata: system_prompt 존재, user_prompt 의 {{raw_text}} 치환자)
@@ -55,9 +55,10 @@ _PLACEHOLDERS = ("{{raw_text}}", "{raw_text}")
 @pytest.mark.parametrize("rel", ENRICHMENT_CONFIGS + ATTACHMENT_CONFIGS)
 def test_log_level_present_and_int(repo_root, rel):
     cfg = _load(repo_root, rel)
-    defaults = cfg.get("defaults", {})
-    assert "log_level" in defaults, f"{rel}: defaults.log_level 누락"
-    assert isinstance(defaults["log_level"], int), f"{rel}: log_level 은 int 여야 함"
+    group = "common" if rel.startswith("activities/") else "defaults"   # activity 설정만 common 으로 이름을 바꿈
+    section = cfg.get(group, {})
+    assert "log_level" in section, f"{rel}: {group}.log_level 누락"
+    assert isinstance(section["log_level"], int), f"{rel}: log_level 은 int 여야 함"
 
 
 @pytest.mark.regression

@@ -77,7 +77,7 @@ body:
 """
 
 
-def write_mapper(tmp_path, config_text=BASE_CONFIG, doc_type="monimo_event"):
+def write_mapper(tmp_path, config_text=BASE_CONFIG, doc_type="event_ifp"):
     """설정 yaml 을 임시 파일로 쓰고 매퍼를 만든다."""
     path = tmp_path / "custom_field_json.yaml"
     path.write_text(textwrap.dedent(config_text), encoding="utf-8")
@@ -134,20 +134,20 @@ def test_extract_records_without_records_at_finds_array(tmp_path, payload, expec
 def test_extract_records_single_record_object_is_one_record(resource_dir):
     """레코드 하나만 담긴 object 는 그 안의 하위 배열이 아니라 object 1건이다(#806).
 
-    입력은 실물 sample_files/monimo/monimo_shopping_hpp_sample.json 의 첫 줄(상품 1건)이고
-    설정은 출고 custom_field_shopping_hpp.yaml(records_at 없음)이다. 상품 안의
+    입력은 실물 sample_files/monimo/monimo_shop_hpp_sample.json 의 첫 줄(상품 1건)이고
+    설정은 출고 custom_field_shop_hpp.yaml(records_at 없음)이다. 상품 안의
     categories·user_groups 배열보다 상품 자신의 필드가 더 많이 맞는다.
     """
     import json
     from pathlib import Path
 
     root = Path(__file__).resolve().parents[2]
-    line = (root / "sample_files/monimo/monimo_shopping_hpp_sample.json").read_text(
+    line = (root / "sample_files/monimo/monimo_shop_hpp_sample.json").read_text(
         encoding="utf-8").splitlines()[0]
     mapper = JsonRecordsMapper(
-        config_file="custom_field_shopping_hpp.yaml",
+        config_file="custom_field_shop_hpp.yaml",
         resource_path=str(root / resource_dir),
-        doc_type="shopping_hpp",
+        doc_type="shop_hpp",
         extractor="json_mapping",
     )
     record = json.loads(line)
@@ -286,7 +286,7 @@ def test_html_to_text_stops_on_broken_table_when_enabled():
 
     broken = "<table><tr><td>연회비<td>1만원</td></tr></table>"
     assert "연회비" in html_to_text(broken)
-    token = table_markup.enable(True)
+    token = table_markup.enable("fail")
     try:
         with pytest.raises(ValueError) as exc:
             html_to_text(broken)
@@ -426,8 +426,8 @@ def test_build_fields_applies_table_format_to_html_derived_fields(tmp_path):
         ]
     }
     mapper = write_mapper(tmp_path)
-    as_html = mapper.build_fields(payload, "monimo_event", table_format="html")[0]["DETAIL_TEXT"]
-    as_md = mapper.build_fields(payload, "monimo_event", table_format="markdown")[0]["DETAIL_TEXT"]
+    as_html = mapper.build_fields(payload, "event_ifp", table_format="html")[0]["DETAIL_TEXT"]
+    as_md = mapper.build_fields(payload, "event_ifp", table_format="markdown")[0]["DETAIL_TEXT"]
     assert "<table" in as_html and not _pipe_rows(as_html)
     assert "<table" not in as_md and _pipe_rows(as_md)
 
@@ -486,7 +486,7 @@ def test_html_to_text_drops_image_placeholder_but_keeps_alt():
 
 def test_build_fields_maps_targets_and_skips_missing_required(tmp_path, caplog):
     mapper = write_mapper(tmp_path)
-    fields_list = mapper.build_fields(SAMPLE_PAYLOAD, "monimo_event")
+    fields_list = mapper.build_fields(SAMPLE_PAYLOAD, "event_ifp")
 
     assert len(fields_list) == 1  # 제목이 빈 두 번째 레코드는 skip
     fields = fields_list[0]
@@ -497,13 +497,13 @@ def test_build_fields_maps_targets_and_skips_missing_required(tmp_path, caplog):
     assert fields["DETAIL_HTML"] == "<div><p>이벤트 상세 내용</p></div>"
     assert fields["DETAIL_TEXT"] == "이벤트 상세 내용"
     assert fields["KEYWORD"] is None  # nulls 로 스키마 고정
-    assert fields["doc_type"] == "monimo_event"
+    assert fields["doc_type"] == "event_ifp"
 
 
 def test_build_fields_logs_skipped_count(tmp_path, caplog):
     mapper = write_mapper(tmp_path)
     with caplog.at_level("WARNING"):
-        mapper.build_fields(SAMPLE_PAYLOAD, "monimo_event")
+        mapper.build_fields(SAMPLE_PAYLOAD, "event_ifp")
     assert "skipped 1/2 records" in caplog.text
 
 
@@ -513,7 +513,7 @@ def test_defaults_and_constants_apply(tmp_path):
         "KEYWORD:\n    default: 기본키워드\n  SOURCE:\n    const: monimo",
     )
     mapper = write_mapper(tmp_path, config)
-    fields = mapper.build_fields(SAMPLE_PAYLOAD, "monimo_event")[0]
+    fields = mapper.build_fields(SAMPLE_PAYLOAD, "event_ifp")[0]
     assert fields["KEYWORD"] == "기본키워드"
     assert fields["SOURCE"] == "monimo"
 
@@ -521,7 +521,7 @@ def test_defaults_and_constants_apply(tmp_path):
 def test_missing_records_key_raises(tmp_path):
     mapper = write_mapper(tmp_path)
     with pytest.raises(ValueError, match="JSON 에 없음"):
-        mapper.build_fields({"other": []}, "monimo_event")
+        mapper.build_fields({"other": []}, "event_ifp")
 
 
 def test_missing_records_key_skip_policy(tmp_path):
@@ -529,18 +529,18 @@ def test_missing_records_key_skip_policy(tmp_path):
         "records_at: eventList", "records_at: eventList\n  on_missing: skip"
     )
     mapper = write_mapper(tmp_path, config)
-    assert mapper.build_fields({"other": []}, "monimo_event") == []
+    assert mapper.build_fields({"other": []}, "event_ifp") == []
 
 
 # ── parse-format 출력 ────────────────────────────────────────────────────────
 
 def test_to_parse_format_emits_row_elements(tmp_path):
     mapper = write_mapper(tmp_path)
-    fields_list = mapper.build_fields(SAMPLE_PAYLOAD, "monimo_event")
-    result = mapper.to_parse_format(fields_list, "monimo_event")
+    fields_list = mapper.build_fields(SAMPLE_PAYLOAD, "event_ifp")
+    result = mapper.to_parse_format(fields_list, "event_ifp")
 
     assert result["usage"] == {"pages": 1}
-    assert result["metadata"] == {"doc_type": "monimo_event"}
+    assert result["metadata"] == {"doc_type": "event_ifp"}
     element = result["elements"][0]
     # 청커의 행 기반 경로가 소비하는 계약 — category 를 새로 만들지 않는다.
     assert element["category"] == "custom_fields_row"
@@ -554,8 +554,8 @@ def test_to_parse_format_emits_row_elements(tmp_path):
 
 def test_split_false_omits_splittable_flag(tmp_path):
     mapper = write_mapper(tmp_path, BASE_CONFIG.replace("split: true", "split: false"))
-    fields_list = mapper.build_fields(SAMPLE_PAYLOAD, "monimo_event")
-    element = mapper.to_parse_format(fields_list, "monimo_event")["elements"][0]
+    fields_list = mapper.build_fields(SAMPLE_PAYLOAD, "event_ifp")
+    element = mapper.to_parse_format(fields_list, "event_ifp")["elements"][0]
     assert "splittable" not in element
     assert "chunk_prefix" not in element
     # 접두는 본문 맨 앞으로 이동하므로 분할하지 않는 설정에서는 아예 무효화한다.
@@ -577,7 +577,7 @@ def test_records_without_text_are_excluded(tmp_path, caplog):
         {"TITLE": "요약 실패", "CONTENT_HASH": None},   # LLM 실패 → on_error=null
     ]
     with caplog.at_level("WARNING"):
-        result = mapper.to_parse_format(fields_list, "monimo_event")
+        result = mapper.to_parse_format(fields_list, "event_ifp")
 
     assert len(result["elements"]) == 1
     assert result["elements"][0]["metadata"]["TITLE"] == "요약 성공"
@@ -591,7 +591,7 @@ def test_records_without_text_are_excluded(tmp_path, caplog):
 
 def test_matches_only_configured_doc_type(tmp_path):
     mapper = write_mapper(tmp_path)
-    assert mapper.matches("monimo_event") is True
+    assert mapper.matches("event_ifp") is True
     assert mapper.matches("card") is False
 
 
@@ -619,7 +619,7 @@ def test_collect_only_config_is_accepted(tmp_path):
         "body:\n  fields: [URLS]\n",
     )
     fields_list = mapper.build_fields(
-        {"eventList": [{"bubble": [{"serviceUrl": "a"}, {"serviceUrl": "b"}]}]}, "monimo_event")
+        {"eventList": [{"bubble": [{"serviceUrl": "a"}, {"serviceUrl": "b"}]}]}, "event_ifp")
     assert fields_list[0]["URLS"] == ["a", "b"]
 
 
@@ -727,12 +727,12 @@ def test_builder_selects_only_json_mapping_configs(tmp_path):
             "extractor": "json_mapping",
             "config_file": path.name,
             "resource_path": str(tmp_path),
-            "doc_type": "monimo_event",
+            "doc_type": "event_ifp",
         },
     ]
     mappers = build_json_records_mappers(configs)
     assert len(mappers) == 1
-    assert mappers[0].doc_types == ("monimo_event",)
+    assert mappers[0].doc_types == ("event_ifp",)
 
 
 # ── 출고 설정 파일 자체 검증 ─────────────────────────────────────────────────
@@ -744,9 +744,9 @@ def test_shipped_monimo_event_config_loads(resource_dir):
 
     base = Path(__file__).resolve().parents[2] / resource_dir
     mapper = JsonRecordsMapper(
-        config_file="custom_field_monimo_event.yaml",
+        config_file="custom_field_event_ifp.yaml",
         resource_path=str(base),
-        doc_type="monimo_event",
+        doc_type="event_ifp",
         extractor="json_mapping",
     )
     assert mapper.records_key == "eventList"
@@ -790,13 +790,13 @@ def test_shipped_monimo_event_config_maps_real_payload_schema(resource_dir):
         (root / "sample_files/monimo/monimo_event_real_sample.json").read_text(encoding="utf-8")
     )
     mapper = JsonRecordsMapper(
-        config_file="custom_field_monimo_event.yaml",
+        config_file="custom_field_event_ifp.yaml",
         resource_path=str(root / resource_dir),
-        doc_type="monimo_event",
+        doc_type="event_ifp",
         extractor="json_mapping",
     )
 
-    fields_list = mapper.build_fields(payload, "monimo_event")
+    fields_list = mapper.build_fields(payload, "event_ifp")
 
     # 3번째 레코드는 어느 설정에서든 제목 계열 키가 없어 required(CUSTOM_TITLE) 로 skip 된다.
     # 2번째는 evtTodayMainCopy 가 없어 evtHeaderTopTitle 별칭이 있어야 잡힌다 — 그 별칭을

@@ -88,7 +88,7 @@ requests 등 외부 의존 없이 표준 라이브러리(urllib)만 사용한다
     python serving_gateway_test.py --mode run --file-path /data/documents/report.pdf \
         --param chunk_mode=0 --out /tmp/run_split.json
 
-    # 13) 청크 검증 요약(#465) — 청커 서빙 설정이 chunking.validation 을 켠 상태에서 /chunker 응답
+    # 13) 청크 검증 요약(#465) — 청커 서빙 설정이 최상단 validation 을 켠 상태에서 /chunker 응답
     #     최상위 chunk_validation 의 형태를 검사한다. 판정에 걸린 청크가 없으면 키가 없는 것이 정상이다.
     python serving_gateway_test.py --mode chunk_validation --doc-json /tmp/doc.json
 """
@@ -384,14 +384,14 @@ _CV_REASONS = {"blank", "no_content", "broken_chars", "repetition", "min_chars"}
 
 def _chunk_validation_errors(cv) -> list:
     """응답 최상위 chunk_validation 의 형태 위반 목록. 비어 있으면 정상이다."""
-    base = {"action", "count", "reasons", "items"}
+    base = {"drop_scope", "count", "reasons", "items"}
     # missing_fields·max_length 는 판정과 별개의 보고 항목이라 있을 때만 실린다(#528).
     if not isinstance(cv, dict) or not base <= set(cv) <= base | {"missing_fields", "max_length"}:
-        return [f"키가 action·count·reasons·items(+missing_fields·max_length) 가 아닙니다: {cv!r}"[:300]]
+        return [f"키가 drop_scope·count·reasons·items(+missing_fields·max_length) 가 아닙니다: {cv!r}"[:300]]
     items = cv["items"]
     errors = []
-    if cv["action"] not in ("report", "drop", "fail"):
-        errors.append(f"action={cv['action']!r}")
+    if cv["drop_scope"] not in ("chunk", "document"):
+        errors.append(f"drop_scope={cv['drop_scope']!r}")
     if "missing_fields" in cv and not (
             isinstance(cv["missing_fields"], dict) and cv["missing_fields"]
             and all(isinstance(n, int) and n > 0 for n in cv["missing_fields"].values())):
@@ -437,7 +437,7 @@ def do_chunk_validation(args) -> int:
     if errors:
         print("[chunk_validation] 형태 위반:\n  - " + "\n  - ".join(errors), file=sys.stderr)
         return 1
-    print(f"[chunk_validation] action={cv['action']} count={cv['count']} reasons={cv['reasons']} "
+    print(f"[chunk_validation] drop_scope={cv['drop_scope']} count={cv['count']} reasons={cv['reasons']} "
           f"items={len(cv['items'])}")
     for item in cv["items"]:
         preview = item["preview"].replace("\n", " ")
@@ -479,7 +479,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "TOC/청킹 토글(task 296): --param toc=0 (목차 off) / --param chunk_mode=1 (인접 섹션 병합, 0=구조 보존). "
                         "LLM 캐시(#329)도 이걸로: --param llm_cache=1 --param interim_root=.. --param workflow_id=.. --param run_id=..")
     p.add_argument("--doc-type", default=None,
-                   help="문서유형 kwarg (예: faq, product_slf). parser/parser_upload/run/e2e 에 doc_type 으로 전달. "
+                   help="문서유형 kwarg (예: faq_ifp, product_slf). parser/parser_upload/run/e2e 에 doc_type 으로 전달. "
                         "--param doc_type=.. 로도 가능(둘 다 주면 --param 우선)")
     p.add_argument("--doc-json", default=None, help="chunker·chunk_validation 모드: 입력 docling JSON 파일 경로")
     p.add_argument("--out", default=None, help="청크 결과 JSON 저장 경로 또는 디렉터리(옵션)")

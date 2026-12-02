@@ -56,6 +56,7 @@ from genon.preprocessor.processing.chunking.table_splitter import (
 )
 from genon.preprocessor.processing.chunking.table_variants import TableTextVariants
 from genon.preprocessor.processing.common import config_parse as cp
+from genon.preprocessor.processing.common import section_header_paths as shp
 from genon.preprocessor.processing.common.doc_meta import strip_enricher_meta
 from genon.preprocessor.processing.common.markdown_export import export_markdown
 from genon.preprocessor.processing.enrichment.table_description import (
@@ -334,6 +335,13 @@ class SmartChunkerBase(BaseChunker):
         # 아이템이 없으면 빈 문서
         if not all_items:
             return
+
+        # heading_metadata 로 heading 별 경로를 받은 문서만 HEADER 경로를 그 값으로 바꾼다.
+        # 원문 구조(all_header_info)는 그대로 두므로 chunk 경계는 원문 heading 이 정한다.
+        header_paths = shp.read(dl_doc)
+        if header_paths:
+            all_header_short_info = shp.apply(
+                all_items, all_header_short_info, header_paths, self._is_section_header)
 
         # 모든 아이템을 하나의 청크로 반환 (HybridChunker에서 분할)
         # headings는 None으로 설정하고, 헤더 정보는 별도로 관리

@@ -52,6 +52,7 @@ from genon.preprocessor.processing.common import model_preset as mp  # noqa: E40
 from genon.preprocessor.processing.enrichment import config_schema as cs  # noqa: E402
 from genon.preprocessor.processing.enrichment import config_v2 as cv2  # noqa: E402
 from genon.preprocessor.processing.enrichment import html_select  # noqa: E402
+from genon.preprocessor.processing.converters.md_heading_metadata import compile_heading_metadata  # noqa: E402
 from genon.preprocessor.processing.enrichment.field_compute import compile_compute  # noqa: E402
 from genon.preprocessor.processing.enrichment.enrichment_config import (  # noqa: E402
     reject_registration_blocks,
@@ -230,7 +231,7 @@ def check_startup_compile(label: str, cfg: dict, extractor: str) -> list[str]:
     html 선택자 문법 오류, 목표필드명 규칙 위반은 통과한다. 그런데 기동은 여기서 실패하므로
     점검과 기동의 판정이 갈린다. 규칙을 다시 구현하지 않고 기동의 함수를 그대로 부른다.
     """
-    checks = [compile_compute, compile_derive, compile_pack, compile_meta_exclude]
+    checks = [compile_compute, compile_derive, compile_pack, compile_meta_exclude, compile_heading_metadata]
     if extractor in _VALIDATED_EXTRACTORS:
         checks.insert(0, lambda c, *, label: validate_custom_field_config(
             c, label=label, extractor=extractor))
@@ -352,6 +353,37 @@ TABLE_FORMAT_PAIRS = (
     ("parse_config.yaml", "chunk_config.yaml"),
     ("parse_config_simple.yaml", "chunk_config_simple.yaml"),
 )
+
+
+_CHECKED_CHUNK: set = set()
+
+
+def check_validation(root: Path) -> list[str]:
+    """parse 액티비티 폴더와 옆의 chunk 액티비티 폴더의 `validation`·`text_cleanup.rules`(옛 키·옛 형식 포함)를
+    기동과 같은 함수로 해석한다(#844)."""
+    from genon.preprocessor.processing.chunking import chunk_quality as cq
+    from genon.preprocessor.processing.chunking import text_norm as tn
+    from genon.preprocessor.processing.common.parser_config import parse_validation
+
+    problems: list[str] = []
+    path = root / "config.yaml"
+    if path.is_file():
+        try:
+            parse_validation(load_yaml(path))
+        except ValueError as exc:
+            problems.append(f"[기동실패] {root.name}/config.yaml: {exc}")
+    if root.parent.name == "activities":
+        for chunk in sorted(root.parent.glob("chunk*/config.yaml")):
+            if chunk in _CHECKED_CHUNK:   # parse 폴더가 여럿이어도 chunk 설정은 한 번만 본다
+                continue
+            _CHECKED_CHUNK.add(chunk)
+            cfg = load_yaml(chunk)
+            for fn in (lambda: cq.config_from_cfg(cfg), lambda: tn.rules_from_cfg(cfg.get("chunking") or {})):
+                try:
+                    fn()
+                except ValueError as exc:
+                    problems.append(f"[기동실패] {chunk.parent.name}/config.yaml: {exc}")
+    return problems
 
 
 def check_table_text_blocks(root: Path) -> list[str]:
@@ -478,6 +510,7 @@ def _check_root(root: Path) -> int:
         problems.extend(check_block(source, block, root, seen_files, presets))
     # 모델 프리셋은 설정 파일 단위로 본다(그 폴더의 규칙 파일 참조 포함).
     problems.extend(check_model_presets(root))
+    problems.extend(check_validation(root))
     problems.extend(check_table_text_blocks(root))
     problems.extend(check_table_format_pairs(root))
 

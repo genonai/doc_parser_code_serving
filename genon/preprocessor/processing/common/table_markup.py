@@ -10,12 +10,14 @@ docling 의 HTML 백엔드는 html.parser 로 읽어 HTML 표준의 닫는 태�
   끝까지 닫히지 않은 <table>
 
 </tr>·</table> 바로 앞의 생략, 여분의 </table>, 표 안의 표는 결과를 해치지 않거나 정상 문서에
-흔해 보지 않는다. 검사 여부는 요청 단위 ContextVar 로 켠다 — 레코드 필드 변환(html_to_text)은
-호출부가 여럿이라 인자로 넘기지 않는다.
+흔해 보지 않는다. 처리 방식(parse 설정 `validation.checks.broken_table`)은 요청 단위 ContextVar 로
+싣는다 — 레코드 필드 변환(html_to_text)은 호출부가 여럿이라 인자로 넘기지 않는다. report 는 경고를
+문서당 한 번만 남긴다.
 """
 
 from __future__ import annotations
 
+import logging
 from collections import Counter
 from contextvars import ContextVar
 from html.parser import HTMLParser
@@ -23,7 +25,18 @@ from html.parser import HTMLParser
 from genon.preprocessor.processing.common.reason_codes import CodedValueError
 
 REASON_CODE = "PARSE_D015"
-_ENABLED: ContextVar[bool] = ContextVar("verify_table_markup", default=False)
+_log = logging.getLogger(__name__)
+
+
+class _Mode:
+    """요청 하나의 처리 방식과 report 경고 여부. ThreadPool 로 복사된 context 끼리 같은 객체를 공유한다."""
+
+    def __init__(self, mode: str) -> None:
+        self.mode = mode
+        self.reported = False
+
+
+_MODE: ContextVar[_Mode] = ContextVar("broken_table", default=_Mode("disabled"))
 _CELLS = frozenset({"td", "th"})
 _LABELS = {
     "cell_unclosed": "셀 닫는 태그 누락",
@@ -110,22 +123,23 @@ def _markdown_html_blocks(text: str) -> str:
     return "\n".join(blocks)
 
 
-def enable(flag: bool):
-    """요청 범위에서 검사를 켜고 끈다. 돌려준 token 은 요청이 끝날 때 reset 에 넘긴다."""
-    return _ENABLED.set(bool(flag))
+def enable(mode: str):
+    """요청 범위의 처리 방식(disabled | report | fail)을 싣는다. 돌려준 token 은 요청이 끝날 때 reset 에 넘긴다."""
+    return _MODE.set(_Mode(mode))
 
 
 def is_enabled() -> bool:
-    return _ENABLED.get()
+    return _MODE.get().mode != "disabled"
 
 
 def reset(token) -> None:
-    _ENABLED.reset(token)
+    _MODE.reset(token)
 
 
 def check(html: str, where: str, markdown: bool = False) -> None:
-    """검사가 켜져 있고 손상이 있으면 PARSE_D015 로 멈춘다. where 는 오류 첫 줄의 대상 이름이다."""
-    if not _ENABLED.get() or not isinstance(html, str):
+    """손상이 있으면 fail 은 PARSE_D015 로 멈추고, report 는 문서당 한 번 경고한다. where 는 첫 줄의 대상 이름이다."""
+    state = _MODE.get()
+    if state.mode == "disabled" or (state.mode == "report" and state.reported) or not isinstance(html, str):
         return
     errors, first = find_errors(html, markdown)
     if not errors:
@@ -133,5 +147,10 @@ def check(html: str, where: str, markdown: bool = False) -> None:
     # 마크다운은 HTML 블록만 이어 붙여 보므로 줄 번호가 원문과 맞지 않아 싣지 않는다.
     detail = ", ".join(f"{_LABELS[k]} {n}건" + ("" if markdown else f"(첫 위치 {first[k]}줄)")
                        for k, n in errors.items())
+    if state.mode == "report":
+        state.reported = True
+        _log.warning(f"{where} 표 HTML 구조 손상, 처리 계속: {detail} "
+                     f"(validation.checks.broken_table=report, 이 문서의 이후 손상은 기록 생략)")
+        return
     raise CodedValueError(f"{where} 처리 불가: 표 HTML 구조 손상({detail})\n원천 HTML 의 표 태그 수정 필요",
                           REASON_CODE)

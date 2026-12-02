@@ -125,7 +125,7 @@ def test_build_merged_html_checks_table_before_conversion(value, fmt):
     """#777: 변환이 닫히지 않은 표를 닫아 버리므로 항목 원문과 펼칠 srcdoc 원문에서 표 구조 손상을 찾는다."""
     from genon.preprocessor.processing.common import table_markup
 
-    token = table_markup.enable(True)
+    token = table_markup.enable("fail")
     try:
         with pytest.raises(ValueError) as exc:
             build_merged_html([("본문", value)], "문서", fmt)

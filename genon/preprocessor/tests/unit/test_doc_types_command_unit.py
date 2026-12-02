@@ -19,10 +19,13 @@ pytestmark = pytest.mark.unit
 # 기본 activity parse 의 설정을 줄인 것. doc_type 등록은 규칙 파일에 있으므로 custom_fields 항목이 없다.
 CONFIG = """\
 # Studio 는 옵션 이름 옆 툴팁에 그 키의 주석을 보여 준다.
+validation:
+  checks:
+    # report(기본)=경고만 | fail=요청을 실패시킨다
+    unknown_doc_type: fail
+
 defaults:
   log_level: 4
-  # warn(기본)=경고만 | fail=요청을 실패시킨다
-  unknown_doc_type: fail
 
 enrichment:
   # 목차 추출
@@ -33,7 +36,7 @@ output:
   format: "docling"
 """
 
-# genon/sites/monimo/activities/parse/custom_field_music_ai.yaml 을 줄인 것(LLM 을 쓰지 않는 레코드 매핑).
+# genon/sites/monimo/activities/parse/custom_field_music_ifp.yaml 을 줄인 것(LLM 을 쓰지 않는 레코드 매핑).
 RULE = """\
 # 모니모 뮤직 AI 플레이리스트 문구 JSON 레코드
 #

@@ -133,7 +133,7 @@ class TestEnrichCustomFields:
         assert e2.enrich.call_args.args[0] is doc1
 
 
-# ── setup_logging 레벨 매핑 (yaml defaults.log_level) ──────────────────────────
+# ── setup_logging 레벨 매핑 (yaml common.log_level) ──────────────────────────
 
 @pytest.fixture
 def _restore_logging():
@@ -174,3 +174,15 @@ class TestSetupLogging:
         proc = _bare(cls)
         proc.setup_logging(99)
         assert logging.getLogger().level == logging.INFO
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("cfg,expected", [
+    ({"common": {"log_level": 3}}, 3),
+    ({"defaults": {"log_level": 2}}, 2),                                # 그룹 이름을 바꾸기 전에 복제한 설정
+    ({"common": {"log_level": 5}, "defaults": {"log_level": 2}}, 5),    # common 이 우선
+    ({}, 4),
+])
+def test_resolve_log_level_reads_common_then_defaults(cfg, expected):
+    from processing.common.config_parse import resolve_log_level
+    assert resolve_log_level(cfg) == expected

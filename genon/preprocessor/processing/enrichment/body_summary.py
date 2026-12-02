@@ -71,7 +71,7 @@ def summarize_body(
 ) -> str:
     """문서 본문을 1회 LLM(text-only chat) 호출로 요약. 실패 시 "" (파이프라인 비차단).
 
-    LLM 호출 실패 중단 모드(parse 설정 `defaults.llm_call_failure: fail` 또는 요청 strict)면 예외를 올린다.
+    LLM 호출 실패 중단 모드(parse 설정 `validation.checks.llm_call_failure: fail` 또는 요청 strict)면 예외를 올린다.
     """
     full_text = collect_body_text(document, max_chars)
     if not full_text:

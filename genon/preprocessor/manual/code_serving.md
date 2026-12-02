@@ -96,7 +96,7 @@ Authorization: Bearer {auth_key}
 - 서버 내부 예외가 발생해도 HTTP 상태는 `200` 이며 `code` 가 `0` 이 아닌 값으로 반환됩니다.
   성공 여부는 HTTP 상태가 아니라 **`code` 값으로 판단**하세요.
 - 실패 응답에는 `error_code` 가 함께 담기며, `error_policy: "strict"`(#329)·parse 설정
-  `defaults.llm_call_failure: fail` 의 중단 또는 요청 deadline 초과 시엔 `stage`(실패 단계)·`error_kind`(`transient`/`permanent`/`timeout`) 필드가
+  `validation.checks.llm_call_failure: fail` 의 중단 또는 요청 deadline 초과 시엔 `stage`(실패 단계)·`error_kind`(`transient`/`permanent`/`timeout`) 필드가
   추가됩니다. 자세한 내용은 아래 「LLM 캐시 / 실패 정책 / 요청 deadline (#329)」 절 참고.
 
 엔드포인트 요약:
@@ -233,7 +233,7 @@ chunker 가 형태를 자동 판별). `IS_CHUNKER` 를 지원하는 전처리기
 | --- | --- | --- | --- |
 | `document` | `params` | (필수) | 파싱이 반환한 결과 JSON. docling(`{"document":...}`) 또는 parse-format(`{"elements":[...]}`) 모두 허용(자동 판별) |
 | `chunk_size` | `params` | `0` | 청크 최대 크기. `0` 이면 토큰/문자 기반 분할 안 함. 청킹 config 기본값을 덮어씀 |
-| `log_level` | `params` | config 값 | ~~런타임 로깅 레벨~~ — parser·chunker 는 무시한다(로깅 레벨은 프로세스 기동 때 yaml `defaults.log_level` 로 한 번, #481). intelligent·convert 는 종전대로 요청 값 적용(5=DEBUG ~ 1=CRITICAL, 0=NOLOG) |
+| `log_level` | `params` | config 값 | ~~런타임 로깅 레벨~~ — parser·chunker 는 무시한다(로깅 레벨은 프로세스 기동 때 yaml `common.log_level` 로 한 번, #481). intelligent·convert 는 종전대로 요청 값 적용(5=DEBUG ~ 1=CRITICAL, 0=NOLOG) |
 
 > `file_path` 는 청킹 단계에서는 청크 메타데이터에 기록되는 경로 용도이며,
 > 실제 입력은 `params.document` 입니다.
@@ -346,7 +346,7 @@ python serving_gateway_test.py --mode parser --file-path /data/documents/report.
 | `interim_root` | `params` | env `INTERIM_ROOT`(미설정 시 `/nfs-root/interim`) | 캐시 루트 경로. 우선순위 요청값 > env > 기본 |
 | `workflow_id` | `params` | (없음) | 캐시 스코프. **없으면 캐시 비활성** |
 | `run_id` | `params` | `"default"` | 캐시 스코프 |
-| `error_policy` | `params` | `"lenient"` | `"strict"` 면 enrichment 실패를 `code:1` 로 응답(+`stage`/`error_kind`). parse 설정 `defaults.llm_call_failure: fail` 이면 요청과 무관하게 LLM 호출 실패에서 중단 |
+| `error_policy` | `params` | `"lenient"` | `"strict"` 면 enrichment 실패를 `code:1` 로 응답(+`stage`/`error_kind`). parse 설정 `validation.checks.llm_call_failure: fail` 이면 요청과 무관하게 LLM 호출 실패에서 중단 |
 | `request_deadline` | `params` | (없음) | 요청 전체 상한(초). 초과 시 timeout 응답 |
 
 - 캐시 활성 조건: `llm_cache` **AND** `workflow_id`. interim root 는 요청 `interim_root` > env
@@ -445,7 +445,7 @@ workflow_id/run_id 를 유지하므로 **재시도 간 성공분을 그대로 �
 | `lenient`(기본) | enrichment 실패를 삼키고 null 로 채운 뒤 `code:0` — 기존 하위호환 동작 |
 | `strict` | enrichment 실패 시 삼키지 않고 `code:1` 로 응답 |
 
-parse activity 는 설정 `defaults.llm_call_failure`(`warn` | `fail`)로 같은 중단을 상시로 켤 수 있다. 설정 `fail` 또는 요청 `strict`
+parse activity 는 설정 `validation.checks.llm_call_failure`(`report` | `fail`)로 같은 중단을 상시로 켤 수 있다. 설정 `fail` 또는 요청 `strict`
 이면 LLM 호출 실패(HTTP·연결 오류, 시간 초과·요청 deadline 초과, 응답 형식 이상, 설정이 선언한 입력 길이 초과)에서 중단하고,
 요청 `lenient` 로 설정 `fail` 을 해제할 수 없다. 이 중단에는 표 설명·레코드형 LLM 생성 필드·PPT 페이지 설명·민감정보 분류도
 포함되며, 그림·페이지·이미지 표·레코드처럼 건별로 부르는 호출은 첫 실패 뒤 남은 호출을 하지 않는다. 빈 응답과 모델 출력 내용

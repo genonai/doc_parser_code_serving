@@ -1,7 +1,7 @@
-# menu(메뉴·서비스 안내) custom_fields
+# 메뉴(모니모) — menu_ifp custom_fields
 
 schema: v2
-doc_type: menu
+doc_type: menu_ifp
 source:
   kind: rows
 fields:

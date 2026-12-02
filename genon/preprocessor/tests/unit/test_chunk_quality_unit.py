@@ -36,13 +36,19 @@ def build_text(spec) -> str:
     return "".join(out)
 
 
+def _basic(mode: str) -> dict:
+    """기본 검사 5개를 같은 처리로 켠 checks."""
+    return dict.fromkeys(cq.BASIC_REASONS, mode)
+
+
 @pytest.mark.parametrize("case", _load("cases.yaml"), ids=lambda c: c["id"])
 def test_judge_matches_sample(case):
     prefix = case.get("prefix", "")
+    checks = {**_basic("report"), **case.get("config", {}).get("checks", {})}
     verdict = cq.judge(
         prefix + build_text(case["text"]), kind=case.get("kind", "docling"),
         code_like=case.get("code_like", False), prefix_len=len(prefix),
-        cfg=cq.Config(**case.get("config", {})))
+        cfg=cq.Config(checks=checks))
     assert (verdict.reason if verdict else "keep") == case["expect"]
 
 
@@ -50,26 +56,19 @@ def test_judge_matches_sample(case):
 def test_config_from_cfg_matches_sample(case):
     if case["expect"] == "error":
         with pytest.raises(ValueError, match=case["error"]):
-            cq.config_from_cfg(case["chunking"])
+            cq.config_from_cfg(case["config"])
         return
-    assert (cq.config_from_cfg(case["chunking"]) is not None) == case["enabled"]
+    assert (cq.config_from_cfg(case["config"]) is not None) == case["enabled"]
 
 
-def test_config_for_applies_doc_type_overrides():
-    """by_doc_type 은 요청의 doc_type 을 정규화해 찾는다. 적지 않은 키는 기본 블록 값을 쓰고,
-    checks 는 검사 이름 단위로 합쳐 문서 유형의 action 보다 앞선다."""
+def test_config_for_applies_drop_whole_document():
+    """drop_whole_document 는 요청의 doc_type 을 정규화해 찾고, 그 문서의 drop 범위만 바꾼다."""
     class _Owner:
         _chunk_validation = cq.config_from_cfg({"validation": {
-            "enable": True, "action": "drop", "limits": {"min_chars": {"text": 6}},
-            "checks": {"char_stutter": "fail", "foreign_script": "report"},
-            "by_doc_type": {
-                "FAQ": {"limits": {"min_chars": {"text": 0}}},
-                "product_slf": {"action": "fail", "checks": {"char_stutter": "report"}}}}})
+            "checks": _basic("drop"), "drop_whole_document": ["Product_SLF"]}})
 
-    faq, slf = cq.config_for(_Owner(), " faq "), cq.config_for(_Owner(), "product_slf")
-    assert (faq.min_chars, faq.action, faq.mode("char_stutter")) == (0, "drop", "fail")
-    assert cq.config_for(_Owner(), "manual").min_chars == 6
-    assert [slf.mode(r) for r in ("min_chars", "char_stutter", "foreign_script")] == ["fail", "report", "report"]
+    assert [cq.config_for(_Owner(), d).drop_scope for d in (" product_slf ", "faq", None)] == [
+        "document", "chunk", "chunk"]
     assert cq.config_for(object(), "faq") is None
 
 
@@ -86,7 +85,7 @@ def _summarize(action, steps):
 
     steps 의 원소는 (청크, 코어 접두, 출력 본문). 출력 본문이 None 이면 훅이 버린 청크다.
     """
-    session = cq.Session(cq.Config(action=action))
+    session = cq.Session(cq.Config(checks=_basic(action)))
     outputs = []
     for index, (chunk, prefix, output) in enumerate(steps):
         if session.check_chunk(chunk, index) or output is None:
@@ -111,7 +110,7 @@ _GOOD_STEP = (_chunk("결제일은 매월 14일이다."), "", "결제일은 매�
         (_chunk("\x1c\x1d\x1e가\x01\x02\x03", page=0), "", "\x1c\x1d\x1e가\x01\x02\x03"),
         (_chunk("상담직원용 기밀 설명. " * 30, headings=["내부"]), "", None),
         _GOOD_STEP,
-    ], {"action": "report", "count": 3,
+    ], {"drop_scope": "chunk", "count": 3,
         "reasons": {"blank": 1, "broken_chars": 1, "repetition": 1}, "items": [
         {"index": 0, "page": 3, "reason": "blank", "message": "본문이 비어 있음", "preview": "HEADER: 1장 > [이름] 안내"},
         {"index": 1, "reason": "broken_chars", "message": "깨진 문자가 많음(깨진 문자 6자 / 전체 6자, 100%)",
@@ -121,7 +120,7 @@ _GOOD_STEP = (_chunk("결제일은 매월 14일이다."), "", "결제일은 매�
     ]}, id="report_uses_output_text_only"),
     # 코어가 마스킹 변환(display)을 넘기지 않으면 drop 으로 뺀 청크의 본문을 싣지 않는다.
     pytest.param("drop", [(_chunk("1.", headings=["섹션"]), "", "1.")] * 21 + [_GOOD_STEP],
-                 {"action": "drop", "count": 21, "reasons": {"min_chars": 21},
+                 {"drop_scope": "chunk", "count": 21, "reasons": {"min_chars": 21},
                   "items": [{"index": i, **_SHORT} for i in range(20)]}, id="drop_caps_items_without_text"),
 ])
 def test_session_summary(action, steps, expected):
@@ -129,15 +128,15 @@ def test_session_summary(action, steps, expected):
     assert _summarize(action, steps) == expected
 
 
-_FAILING = cq.Config(action="drop", checks={"char_stutter": "fail", "foreign_script": "report"})
+_FAILING = cq.Config(checks={**_basic("drop"), "char_stutter": "fail", "foreign_script": "report"})
 
 
 @pytest.mark.parametrize("marker,output,cfg", [
     (False, "무무무무배배배배당당당당 안내", _FAILING),
     (True, "무무무무배배배배당당당당 안내", _FAILING),
-    # 훅이 바꾼 본문이 다른 사유(깨진 문자)여도 action: fail 문서 유형이면 멈춘다
-    (False, "\ufffd\ufffd\ufffd가", replace(_FAILING, action="fail")),
-], ids=["reported_chunk", "marker_chunk", "reported_chunk_action_fail"])
+    # 훅이 바꾼 본문이 drop 사유(깨진 문자)여도 drop_whole_document 문서유형이면 멈춘다
+    (False, "\ufffd\ufffd\ufffd가", replace(_FAILING, drop_scope="document")),
+], ids=["reported_chunk", "marker_chunk", "reported_chunk_drop_whole_document"])
 def test_final_check_stops_on_fail_reason(marker, output, cfg):
     """#777: 기록만 한 chunk 를 훅이 바꿨거나 음성 전사·시트 통째 chunk 여도 멈출 대상이면 멈춘다."""
     broken = SimpleNamespace(text=output)

@@ -1,6 +1,6 @@
 """계산식 필드(`fields.<이름>.compute`) — 식 평가와 기동 시 거부.
 
-입력은 카드쇼핑 실물 `sample_files/monimo/monimo_shopping_hpp_sample.json` 의 레코드 값이다.
+입력은 카드쇼핑 실물 `sample_files/monimo/monimo_shop_hpp_sample.json` 의 레코드 값이다.
   - S230300858907 : price 25000, sale_price 14400, discount_amount 10600
   - SD230501620308: price 31900, sale_price 30100, discount_amount 1800
 실물에 없는 경우(0 나누기·빈 값·문자열·음수 등)만 위 레코드 사본에서 해당 필드 하나를 바꿨고, 행마다 사유를 적었다.
@@ -14,7 +14,7 @@ from genon.preprocessor.processing.enrichment.field_compute import apply_compute
 
 pytestmark = pytest.mark.unit
 
-# custom_field_shopping_hpp.yaml 의 원천 필드 선언과 같다.
+# custom_field_shop_hpp.yaml 의 원천 필드 선언과 같다.
 _SOURCE_FIELDS = {
     "PRICE_AMT": {"alias": ["price"]},
     "SALE_PRICE_AMT": {"alias": ["sale_price"]},

@@ -3,7 +3,7 @@
 청크로 나갈 내용이 하나도 없을 때만 "." 한 글자 text item 을 넣어 임베딩할 텍스트를 만든다.
 글자가 있는 표는 그 자체로 청크가 되므로 "." 를 붙이지 않는다(적재용 2.2.5 에서 표만 있는 csv·xlsx 에
 "." 청크가 생겼다). 셀이 없거나 모두 공백인 표만 있으면 "." 로 청크 1개를 만들어 0건 실패를 막는다.
-단, 청크 검증(chunking.validation, 출고 action: drop)이 켜져 있으면 그 "." 청크는 내용 없음으로 빠진다.
+단, 청크 검증(최상단 validation, 출고 설정 no_content: drop)이 켜져 있으면 그 "." 청크는 내용 없음으로 빠진다.
 """
 
 import asyncio
@@ -31,12 +31,12 @@ def _table_only_document(cells: list[tuple[int, int, str]]) -> dict:
 
 
 def _chunk_texts(document: dict, tmp_path: Path, *, validation: bool = True) -> list[str]:
-    """출고 청커 설정으로 청킹한다. validation=False 면 chunking.validation 을 끈 사본을 쓴다."""
+    """출고 청커 설정으로 청킹한다. validation=False 면 validation 블록을 뺀 사본을 쓴다."""
     mod = pytest.importorskip("facade.chunking_processor")
     shutil.copytree(_RESOURCE, tmp_path, dirs_exist_ok=True)
     cfg = yaml.safe_load((_RESOURCE / _CONFIG_NAME).read_text(encoding="utf-8"))
     if not validation:
-        cfg.setdefault("chunking", {}).setdefault("validation", {})["enable"] = False
+        cfg.pop("validation", None)
     config = tmp_path / _CONFIG_NAME
     config.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
     try:
@@ -61,7 +61,7 @@ def test_table_with_cells_gets_no_dot(tmp_path):
 @pytest.mark.unit
 def test_document_without_content_gets_dot_chunk(tmp_path):
     """청크로 나갈 내용이 없는 문서(셀이 0개인 빈 표만) — "." 한 글자 청크를 만들어 0건으로 끝나지 않는다.
-    출고 설정의 청크 검증(action: drop)은 이 청크를 내용 없음으로 빼므로 검증을 끄고 본다."""
+    출고 설정의 청크 검증(no_content: drop)은 이 청크를 내용 없음으로 빼므로 검증을 끄고 본다."""
     texts = _chunk_texts(_table_only_document([]), tmp_path, validation=False)
     assert [t.strip().splitlines()[-1].strip() for t in texts] == ["."]
 

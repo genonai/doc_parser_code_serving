@@ -10,4 +10,7 @@
 text_cleanup:
   mode: safe
   rules:
-    - {find: "[■◈※☎▶●◆▲☞]\\s*", replace: ""}   # 장식 마커
+    # 장식 마커
+    decorative_marks:
+      find: '[■◈※☎▶●◆▲☞]\s*'
+      replace: ''

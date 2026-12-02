@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""monimo_stock_insight_sample.txt 재생성 — AI차트뷰 원천 재현.
+"""monimo_chartview_sss_sample.txt 재생성 — AI차트뷰 원천 재현.
 
 2026-09-22 개편 원천은 2026-08-28 개편 xlsx 와 같은 컬럼을 헤더 없는 구분자 텍스트로 보낸다.
 
@@ -15,7 +15,7 @@
 
 샘플이 다시 바뀌면 손으로 파일을 만지지 말고 이 스크립트를 고쳐 다시 돌린다.
 
-실행:  genon/preprocessor/.venv/bin/python tools/parse_chunk/make_stock_insight_sample.py
+실행:  genon/preprocessor/.venv/bin/python tools/parse_chunk/make_chartview_sss_sample.py
 """
 from __future__ import annotations
 
@@ -23,9 +23,9 @@ import json
 import re
 from pathlib import Path
 
-OUT = Path(__file__).resolve().parents[2] / "sample_files" / "monimo" / "monimo_stock_insight_sample.txt"
+OUT = Path(__file__).resolve().parents[2] / "sample_files" / "monimo" / "monimo_chartview_sss_sample.txt"
 
-# 필드 구분자. custom_field_stock_insight.yaml 의 separator 와 같아야 한다.
+# 필드 구분자. custom_field_chartview_sss.yaml 의 separator 와 같아야 한다.
 SEPARATOR = "\x0f|"
 
 # 가상 데이터. 실 원천과 같은 키 구성이고 값 안에 <BR>/<strong> 을 섞는다.

@@ -118,35 +118,83 @@ def json_records_mappers_for(mappers: Iterable, runtime_doc_type: Any,
     return matching
 
 
-# `defaults.unknown_doc_type`·`defaults.llm_call_failure` 가 받는 값. warn 이 기본값이다.
-UNKNOWN_DOC_TYPE_POLICIES = ("warn", "fail")
+# parse activity 설정 `validation.checks` 의 검사 이름별 허용 값. 첫 값이 생략 시 기본값이다.
+#   report   로그에 기록하고 계속
+#   fail     문서 처리 중단
+#   disabled 검사하지 않음(문서유형 설정 없음·LLM 호출 실패는 끌 수 없다)
+VALIDATION_CHECKS = {
+    "unknown_doc_type": ("report", "fail"),
+    "llm_call_failure": ("report", "fail"),
+    "extension_mismatch": ("disabled", "report", "fail"),
+    "broken_table": ("disabled", "report", "fail"),
+}
+
+# 옛 위치 → 검사 이름. 옛 값을 새 값으로 바꾸는 규칙(warn→report, true→fail, false→disabled)은 안내에만 쓴다.
+_LEGACY_VALIDATION_KEYS = {
+    ("defaults", "unknown_doc_type"): "unknown_doc_type",
+    ("defaults", "llm_call_failure"): "llm_call_failure",
+    ("formats", "verify_extension"): "extension_mismatch",
+    ("formats", "verify_table_markup"): "broken_table",
+}
+_LEGACY_VALUES = {"warn": "report", "fail": "fail", True: "fail", False: "disabled"}
 
 
-def _resolve_warn_fail(value: Any, key: str) -> str:
-    """warn | fail 정책 키를 해석한다. 없으면 warn 이다.
+def _block(value: Any, key: str) -> dict:
+    """비었으면 빈 dict, 블록이 아니면 ValueError."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError(f"{key} 값 오류: {value!r} (키: 값 블록이어야 함)")
+    return value
 
-    그 밖의 값은 ValueError 로 기동을 막는다. 중단을 선언하려고 두는 키이므로, 오기입이
-    조용히 warn 으로 떨어지면 목적과 반대가 된다.
+
+def parse_validation(cfg: Any) -> dict:
+    """parse activity 설정의 `validation.checks` 를 검사 이름별 처리 방식 dict 로 해석한다.
+
+    적지 않은 검사는 VALIDATION_CHECKS 의 첫 값이다. 허용 값 밖(오타, bool, null)과 모르는 키·검사
+    이름은 ValueError 로 기동을 막는다 — 중단을 선언하려고 두는 설정이므로 오기입이 조용히 기본값으로
+    떨어지면 목적과 반대가 된다. 옛 위치(`defaults.unknown_doc_type` 등)의 키도 새 위치를 안내하며
+    거부한다. 설정 파일을 읽은 dict 만 보는 순수 함수라 배포 설정 점검에서도 그대로 호출한다.
     """
-    if value is not None and not isinstance(value, str):
-        policy = ""   # false·0 같은 비문자열 값은 warn 으로 보지 않고 거부한다
-    else:
-        policy = (value or "").strip().lower() or "warn"
-    if policy not in UNKNOWN_DOC_TYPE_POLICIES:
-        raise ValueError(
-            f"{key} 값 오류: {value!r} (허용 값: {' | '.join(UNKNOWN_DOC_TYPE_POLICIES)})"
-        )
-    return policy
-
-
-def resolve_unknown_doc_type_policy(value: Any) -> str:
-    """`defaults.unknown_doc_type` 값을 해석한다. 없으면 warn 이다."""
-    return _resolve_warn_fail(value, "defaults.unknown_doc_type")
-
-
-def resolve_llm_call_failure_policy(value: Any) -> str:
-    """`defaults.llm_call_failure` 값을 해석한다. 없으면 warn 이다."""
-    return _resolve_warn_fail(value, "defaults.llm_call_failure")
+    cfg = cfg if isinstance(cfg, dict) else {}
+    validation = _block(cfg.get("validation"), "validation")
+    unknown = sorted(set(validation) - {"checks"})
+    if unknown:
+        raise ValueError(f"validation 설정 거부: 지원하지 않는 키 {', '.join(map(str, unknown))} (지원 키: checks)")
+    checks = _block(validation.get("checks"), "validation.checks")
+    unknown = sorted(set(checks) - set(VALIDATION_CHECKS))
+    if unknown:
+        raise ValueError(f"validation.checks 설정 거부: 지원하지 않는 검사 {', '.join(map(str, unknown))} "
+                         f"(지원 검사: {', '.join(VALIDATION_CHECKS)})")
+    # 옛 키는 한 번에 모두 알린다 — 하나씩 알리면 옮길 때마다 기동을 다시 해야 한다.
+    legacy = []
+    for (section, key), name in _LEGACY_VALIDATION_KEYS.items():
+        block = cfg.get(section)
+        if not isinstance(block, dict) or key not in block:
+            continue
+        old = f"{section}.{key}"
+        if name in checks:
+            legacy.append(f"{old} 설정 거부: validation.checks.{name} 와 함께 지정됨, {old} 삭제 필요")
+            continue
+        value = block[key]
+        value = value.strip().lower() if isinstance(value, str) else value
+        new = _LEGACY_VALUES.get(value) if isinstance(value, (str, bool)) else None
+        target = f"validation.checks.{name}" + (f": {new}" if new else "")
+        legacy.append(f"{old} 설정 거부: 지원하지 않는 키임, {target} 로 지정 필요")
+    if legacy:
+        raise ValueError("\n".join(legacy))
+    result = {}
+    for name, allowed in VALIDATION_CHECKS.items():
+        if name not in checks:
+            result[name] = allowed[0]
+            continue
+        value = checks[name]
+        policy = value.strip().lower() if isinstance(value, str) else None
+        if policy not in allowed:
+            hint = ", warn 은 report 로 지정 필요" if policy == "warn" else ""
+            raise ValueError(f"validation.checks.{name} 값 오류: {value!r} (허용 값: {' | '.join(allowed)}){hint}")
+        result[name] = policy
+    return result
 
 
 def check_doc_type_configured(custom_fields_cfgs: Iterable[dict] | None, runtime_doc_type: Any,
@@ -155,7 +203,7 @@ def check_doc_type_configured(custom_fields_cfgs: Iterable[dict] | None, runtime
     """요청 doc_type 에 맞는 custom_fields 등록이 있는지 확인한다.
 
     등록이 없으면 파싱은 확장자 기본 경로로 진행되고, 결과에는 doc_type 만 찍혀 정상
-    처리와 구별되지 않는다. policy 가 warn 이면 경고 로그를 남기고, fail 이면 요청을
+    처리와 구별되지 않는다. policy 가 report 이면 경고 로그를 남기고, fail 이면 요청을
     실패시킨다. doc_type 이 비었거나, doc_type 을 적지 않은 등록 블록(전체 대상)이 있으면
     판정하지 않는다 — specs_for_doc_type 과 같은 규칙이다.
 
@@ -178,9 +226,9 @@ def check_doc_type_configured(custom_fields_cfgs: Iterable[dict] | None, runtime
                 f"같은 폴더의 규칙 파일 최상위에 doc_type: {key} 를 지정")
     if policy == "fail":
         raise exc_factory(
-            f"doc_type={key} parsing 중단: custom_fields 등록 없음 (defaults.unknown_doc_type=fail)\n"
+            f"doc_type={key} parsing 중단: custom_fields 등록 없음 (validation.checks.unknown_doc_type=fail)\n"
             f"{register}하거나, 필드 추출 없이 파싱하려면 같은 파일의 "
-            f"defaults.unknown_doc_type 을 warn 으로 바꿔야 함"
+            f"validation.checks.unknown_doc_type 을 report 로 바꿔야 함"
         )
     _log.warning(f"doc_type={key} 필드 추출 건너뜀: custom_fields 등록 없음, 일반 문서로 파싱함, "
                  f"필드 추출이 필요하면 {register}해야 함")

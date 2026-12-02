@@ -18,9 +18,9 @@ cs_hpp 는 2026-09 사이트 설정 개편으로 문서 단위 llm(html)에서 *
 쪽 단정은 doc_type 에 묶이지 않는 형태로 둔다 — 대형 표 분할은 custom_fields 가 붙지 않는
 doc_type 으로, 반복 접두는 문서형 doc_type(테스트가 만든 규칙 파일)에 kwargs 를 얹어서 본다.
 
-monimo_news 도 행 경로였으나 원천이 레코드 배열에서 HTML 문서 한 건으로 바뀌면서
-`kind: html` 설정이 됐다(custom_field_monimo_news.yaml). 행 경로 계약은 cs_sss 가 덮고,
-monimo_news 자체 산출은 골든 대조가 덮는다.
+news_ifp 도 행 경로였으나 원천이 레코드 배열에서 HTML 문서 한 건으로 바뀌면서
+`kind: html` 설정이 됐다(custom_field_news_ifp.yaml). 행 경로 계약은 cs_sss 가 덮고,
+news_ifp 자체 산출은 골든 대조가 덮는다.
 
 이 비대칭이 의도된 동작임을 테스트가 그대로 문서화한다 — 상한을 상수로 박지 않고
 경로별 계산식으로 쓴다.
@@ -122,7 +122,7 @@ def _parse_and_chunk(source: Path, doc_type: str, llm_stub: str | None = None, *
                     stubbed += 1
             assert stubbed, f"{doc_type} custom_fields enricher 를 찾지 못했습니다"
         # 표 설명은 끈다 — 모니모 preset 주소가 자리표시값(<…>)이라 호출이 실패하고, 모니모 설정
-        # defaults.llm_call_failure: fail 이 그 실패로 parse 를 중단한다. 이 파일은 청킹만 본다.
+        # validation.checks.llm_call_failure: fail 이 그 실패로 parse 를 중단한다. 이 파일은 청킹만 본다.
         payload = await parser(request, str(source), doc_type=doc_type, log_level=3,
                                table_text_desc=0)
         chunk_kwargs = {"chunk_size": chunk_size, "chunk_mode": chunk_mode}
@@ -244,7 +244,7 @@ def test_large_html_table_is_split_by_complete_rows(chunk_mode):
     """1000자 초과 단일 HTML 표는 태그/행 중간이 아니라 완전한 table 조각으로 나뉜다.
 
     표 분할은 청커 계약이라 doc_type 과 무관하다. custom_fields 가 붙지 않는
-    doc_type(faq 는 행 매핑 계열이라 .html 원천에 매칭되지 않는다)으로 돌려
+    doc_type(faq_ifp 는 행 매핑 계열이라 .html 원천에 매칭되지 않는다)으로 돌려
     docling 경로만 남긴다 — 예전에는 cs_hpp(문서 단위 llm)로 돌렸으나 그 설정이
     JSON 레코드 매핑으로 바뀌어 더 이상 이 경로를 태우지 않는다.
 
@@ -256,7 +256,7 @@ def test_large_html_table_is_split_by_complete_rows(chunk_mode):
     cp = pytest.importorskip("genon.preprocessor.facade.chunking_processor")
     source = _require("monimo_cs_hpp_large_table_sample.html")
     rows = _parse_and_chunk(
-        source, "faq", chunk_mode=chunk_mode, extra_kwargs={"table_format": "html"},
+        source, "faq_ifp", chunk_mode=chunk_mode, extra_kwargs={"table_format": "html"},
     )
 
     effective = _clamp_chunk_size(CHUNK_SIZE)
@@ -327,12 +327,12 @@ def test_marker_promotion_is_gated_by_doc_type():
     cs_hpp 가 JSON 레코드 매핑으로 바뀌면서 그 선언이 빠졌다). 그래서 이 테스트는
     "승격이 기본으로 새지 않는다" 를 지키는 자리로 남는다 — 승격 규칙 자체의 단정은
     test_html_flatten_unit.py, 마크다운 쪽은 test_md_marker_headings_unit.py 에 있다.
-    html 원천에 custom_fields 가 붙지 않는 doc_type(faq)으로 돌린다.
+    html 원천에 custom_fields 가 붙지 않는 doc_type(faq_ifp)으로 돌린다.
     """
     source = _require("monimo_cs_hpp_marker_sections_sample.html")
     # text_cleanup 을 끈다 — 켜 두면 승격이 일어나도 장식 마커 규칙이 글리프를 지우므로
     # "봉인됐다" 와 "승격됐는데 글리프만 지워졌다" 를 구분하지 못한다.
-    rows = _parse_and_chunk(source, "faq", include_chunk_header=True,
+    rows = _parse_and_chunk(source, "faq_ifp", include_chunk_header=True,
                             extra_kwargs={"text_cleanup": "off"})
 
     headers = [r["text"].splitlines()[0] for r in rows]

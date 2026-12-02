@@ -200,9 +200,9 @@ def test_concurrent_activities_equal_one_at_a_time(tmp_path):
 # ── 2. 운영 진입점 워커 — 기본과 설정·코드를 고친 slug 사본을 함께 ──────────────────────────────────
 
 #: (표본, doc_type) — 외부 모델 없이 처리되는 모니모 유형들(검증 #43 QA 기준선과 같은 표본)
-MONIMO = [("monimo/monimo_faq_json_sample.json", "faq"), ("monimo/monimo_term_sample.xlsx", "term"),
-          ("monimo/monimo_menu_sample.xlsx", "menu"), ("monimo/monimo_cs_slf_sample.json", "cs_slf"),
-          ("monimo/monimo_cs_ssf_sample.dtms", "cs_ssf"), ("json/monimo_event_sample.json", "monimo_event"),
+MONIMO = [("monimo/monimo_faq_json_sample.json", "faq_ifp"), ("monimo/monimo_term_sample.xlsx", "term_ifp"),
+          ("monimo/monimo_menu_sample.xlsx", "menu_ifp"), ("monimo/monimo_cs_slf_sample.json", "cs_slf"),
+          ("monimo/monimo_cs_ssf_sample.dtms", "cs_ssf"), ("json/monimo_event_sample.json", "event_ifp"),
           ("monimo/monimo_cs_hpp_sample.html", "cs_hpp")]
 COMBOS = [("parse", "chunk"), ("parse_t", "chunk_t")]
 ENTRY_THREADS = 3

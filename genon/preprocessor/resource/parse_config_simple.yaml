@@ -117,7 +117,7 @@ output:
   # ── 표 표기형태 ────────────────────────────────────────────────────────────
   # 아래 두 키는 파서가 표를 직접 문자열로 낼 때 쓰인다.
   #   1) format 이 json/html/markdown 일 때의 파싱 출력
-  #   2) custom_fields 레코드형 문서의 표. `to_text` 변환 결과(예: monimo_event 의
+  #   2) custom_fields 레코드형 문서의 표. `to_text` 변환 결과(예: event_ifp 의
   #      DETAIL_HTML → DETAIL_TEXT)와 청크 본문의 JSON·HTML 자동 평문화가 모두 이 값을 따른다.
   #      레코드형 문서는 파서가 청크 본문을 완성해 넘기고 청커는 표를 다시 렌더링하지 않으므로,
   #      format: docling 이어도 이 값이 최종 청크의 표 모양이 된다.

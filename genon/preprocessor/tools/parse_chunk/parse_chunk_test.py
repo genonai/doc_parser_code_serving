@@ -246,7 +246,7 @@ def parse_args():
     ap.add_argument(
         "--doc_type",
         default=None,
-        help="문서 구분(kwargs). 'faq'=tabular 행의 컬럼을 목표 custom field로 매핑, "
+        help="문서 구분(kwargs). 'faq_ifp'=tabular 행의 컬럼을 목표 custom field로 매핑, "
              "그 밖의 문서유형=문서 메타에 doc_type 스탬프. 행별 청크 여부는 processing_mode가 결정.",
     )
     ap.add_argument("--chunk-size", type=int, default=None,

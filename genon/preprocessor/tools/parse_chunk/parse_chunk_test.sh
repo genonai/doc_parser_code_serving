@@ -36,7 +36,7 @@ cd "${SCRIPT_DIR}"
 # ── 모니모 doc_type 15종 일괄 E2E (parse → chunk, 케이스 16건) ───────────────────
 # 샘플은 sample_files/monimo/ 의 가상 데이터. 행/레코드마다 LLM 이 1회 호출되므로
 # 각 샘플은 2~3건으로 제한되어 있다(전체 ~37 호출).
-# monimo_event 는 케이스가 2개다 — 협의용 한글 키 표기(sample_files/json/…)와
+# event_ifp 는 케이스가 2개다 — 협의용 한글 키 표기(sample_files/json/…)와
 # 원천 화면에서 확인한 실 payload 스키마(monimo_event_real_sample.json). 같은 config 가
 # 두 표기를 모두 받는지(key_map 별칭 fallback) 확인하는 용도다.
 #
@@ -46,29 +46,29 @@ cd "${SCRIPT_DIR}"
 # 산출물: result_parse_chunk/<stem>.chunks.json  (+ docling 경로는 <stem>.docling.json)
 #
 # doc_type 별 경로:
-#   tabular_mapping (xlsx) : menu term                                   → 행 1개 = 청크 1개
-#   json_mapping    (json) : faq cs_slf cs_hpp monimo_event cs_sss music_ai link  → 레코드 1개 = 청크 1개
-#   json_mapping    (구분자 텍스트) : cs_ssf(.dtms) stock_insight            → 줄·종목 1개 = 레코드 1개
+#   tabular_mapping (xlsx) : menu_ifp term_ifp                                   → 행 1개 = 청크 1개
+#   json_mapping    (json) : faq_ifp cs_slf cs_hpp event_ifp cs_sss music_ifp link  → 레코드 1개 = 청크 1개
+#   json_mapping    (구분자 텍스트) : cs_ssf(.dtms) chartview_sss            → 줄·종목 1개 = 레코드 1개
 #   json_semantic   (json) : product_hpp                                 → 섹션 1개 = 청크 1개
 #                            (성격별로 나뉜 섹션마다 SECTION_NM/SOURCE_JSON_PATH + 공통 정보)
-#   html 추출 (json 안의 html) : monimo_news                             → 문서 1개, 필드는 select 로 뽑는다
+#   html 추출 (json 안의 html) : news_ifp                             → 문서 1개, 필드는 select 로 뽑는다
 #   llm (문서 단위)        : product_slf product_ssf
 #                            → metadata 가 모든 청크에 동일하게 붙는다
 MONIMO="../../sample_files/monimo"
 OUT="result_parse_chunk"
 
 MONIMO_CASES=(
-  "menu:${MONIMO}/monimo_menu_sample.xlsx"
-  "term:${MONIMO}/monimo_term_sample.xlsx"
-  "faq:${MONIMO}/monimo_faq_json_sample.json"
-  "monimo_event:../../sample_files/json/monimo_event_sample.json"
-  "monimo_event:${MONIMO}/monimo_event_real_sample.json"
+  "menu_ifp:${MONIMO}/monimo_menu_sample.xlsx"
+  "term_ifp:${MONIMO}/monimo_term_sample.xlsx"
+  "faq_ifp:${MONIMO}/monimo_faq_json_sample.json"
+  "event_ifp:../../sample_files/json/monimo_event_sample.json"
+  "event_ifp:${MONIMO}/monimo_event_real_sample.json"
   # 실 WCMS 마크업(evant.html) 재현 — 5열 표의 빈 셀까지 살아나오는지 본다.
   # DETAIL_TEXT 의 표는 output.table_format 을 따른다(html=<table>, markdown=파이프 표).
   # 구 코드는 셀 하나당 한 줄로 뭉개 빈 셀이 사라졌고 열 대응을 복원할 수 없었다.
-  "monimo_event:${MONIMO}/monimo_event_table_sample.json"
-  "monimo_news:${MONIMO}/TD00008415_d_5199.html.json"
-  "music_ai:${MONIMO}/monimo_music_ai_sample.json"
+  "event_ifp:${MONIMO}/monimo_event_table_sample.json"
+  "news_ifp:${MONIMO}/TD00008415_d_5199.html.json"
+  "music_ifp:${MONIMO}/monimo_music_sample.json"
   "cs_slf:${MONIMO}/monimo_cs_slf_sample.json"
   "cs_ssf:${MONIMO}/monimo_cs_ssf_sample.dtms"
   "cs_sss:${MONIMO}/monimo_cs_sss_sample.json"
@@ -94,7 +94,7 @@ MONIMO_CASES=(
   "product_hpp:${MONIMO}/monimo_product_hpp_sample.json"
   # 원천이 한 종목의 세부내용 JSON 하나를 ntc_objline 1..N 으로 문자 단위로 잘라 여러 행에
   # 뿌린다. row_merge 가 그 행들을 도로 이어붙인다 — 아래 전용 블록 참고.
-  "stock_insight:${MONIMO}/monimo_stock_insight_sample.txt"
+  "chartview_sss:${MONIMO}/monimo_chartview_sss_sample.txt"
 )
 
 # 한 건이 실패해도 나머지는 계속 돌린다(set -e 아래에서 전체 중단 방지).
@@ -136,13 +136,13 @@ MONIMO_CASES=(
 #   테슬라·엔비디아 = JSON, 팔란티어 = 구조 HTML(표 포함), 리게티 = 평문
 # 청커는 `## ` 를 우선 분리자로 써서 섹션 경계에서 자르고, 섹션 하나가 chunk_size 를 넘어
 # 중간에서 잘리면 직전 제목을 `(이어서)` 로 다시 붙인다 — 뒷 조각만 검색돼도 문맥이 남는다.
-# 샘플을 다시 만들려면: "${PYTHON}" make_stock_insight_sample.py
+# 샘플을 다시 만들려면: "${PYTHON}" make_chartview_sss_sample.py
 # LLM 필드가 비활성이라 모델서빙 없이 돈다.
-"${PYTHON}" parse_chunk_test.py --site monimo --doc_type stock_insight --chunk-size 1500 \
-  "${MONIMO}/monimo_stock_insight_sample.txt" "${OUT}/"
+"${PYTHON}" parse_chunk_test.py --site monimo --doc_type chartview_sss --chunk-size 1500 \
+  "${MONIMO}/monimo_chartview_sss_sample.txt" "${OUT}/"
 # "${PYTHON}" -c "
 # import json
-# d = json.load(open('${OUT}/monimo_stock_insight_sample.chunks.json'))
+# d = json.load(open('${OUT}/monimo_chartview_sss_sample.chunks.json'))
 # stocks = {c['JONG_NM'] for c in d}
 # assert stocks == {'테슬라', '엔비디아', '팔란티어 테크놀로지스', '리게티 컴퓨팅'}, sorted(stocks)
 # assert len(d) > len(stocks), f'분할이 일어나지 않았습니다: {len(d)}청크'
@@ -167,11 +167,11 @@ MONIMO_CASES=(
 # assert '20일선(17.15)' in ' '.join(c['text'] for c in d if c['JONG_NM'] == '리게티 컴퓨팅')
 # assert d[0]['ANALYSIS_DATE'] == 20260827
 # assert 'md_stck_itm_c' not in d[0]        # TB 에 없는 원천 컬럼은 metadata 로 새지 않는다
-# print(f'stock_insight OK: 종목 {len(stocks)}건 → {len(d)}청크, 길이 {[len(c[\"text\"]) for c in d]}')
+# print(f'chartview_sss OK: 종목 {len(stocks)}건 → {len(d)}청크, 길이 {[len(c[\"text\"]) for c in d]}')
 # "
 
-# "${PYTHON}" parse_chunk_test.py --site monimo --doc_type faq "/Users/shkim/_shkim/01.source/doc_parser/shkim_labs/20260803_monimo/02_faq/증권FAQ_260712.csv" "${OUT}/"
-# "${PYTHON}" parse_chunk_test.py --site monimo --doc_type monimo_event "${MONIMO}/monimo_event_table_sample.json" "${OUT}/"
+# "${PYTHON}" parse_chunk_test.py --site monimo --doc_type faq_ifp "/Users/shkim/_shkim/01.source/doc_parser/shkim_labs/20260803_monimo/02_faq/증권FAQ_260712.csv" "${OUT}/"
+# "${PYTHON}" parse_chunk_test.py --site monimo --doc_type event_ifp "${MONIMO}/monimo_event_table_sample.json" "${OUT}/"
 # "${PYTHON}" parse_chunk_test.py --site monimo --doc_type product_hpp "${MONIMO}/monimo_product_hpp_wcms_sample.json" "${OUT}/"
 
 # ── 표 표기형태별 추가 텍스트(text_table_html / text_table_md) ─────────────────
@@ -217,26 +217,26 @@ RUN="run-1"
 
 # ── monimo FAQ 엑셀 → parser(tabular 행별) → chunker (행마다 1청크) ───────────────────────────
 # processing_mode=tabular 이면 doc_type 없이도 "행=청크" 로 처리한다.
-# doc_type=faq 는 각 행 컬럼을 custom_field_faq.yaml의 목표 필드
+# doc_type=faq_ifp 는 각 행 컬럼을 custom_field_faq_ifp.yaml의 목표 필드
 # (question/answer_text/category_code/... + doc_type)로 매핑할 때만 사용한다.
-# 지금은 custom_field_faq.yaml 에 llm_fields(QUESTION_VARIANTS)가 있어 행마다 LLM 을 1회 호출한다.
+# 지금은 custom_field_faq_ifp.yaml 에 llm_fields(QUESTION_VARIANTS)가 있어 행마다 LLM 을 1회 호출한다.
 #    모델서버 없이 매핑만 보려면 --doc_type 없이 돌리거나 그 yaml 의 llm_fields 를 주석 처리한다.
 #    (증권/카드 FAQ 도 동일 스키마라 같은 매핑으로 처리)
 # FAQ_SRC="../../../../shkim_labs/20260803_monimo/02_faq/증권FAQ_260712.xlsx"
-# "${PYTHON}" parse_chunk_test.py --site monimo --doc_type faq "${FAQ_SRC}" "${OUT}/"
-# 결과 확인: 행마다 1청크. --doc_type faq 사용 시 목표 custom field(DB 컬럼명)도 부착.
+# "${PYTHON}" parse_chunk_test.py --site monimo --doc_type faq_ifp "${FAQ_SRC}" "${OUT}/"
+# 결과 확인: 행마다 1청크. --doc_type faq_ifp 사용 시 목표 custom field(DB 컬럼명)도 부착.
 #   ls "${OUT}"/생명FAQ_260712.chunks.json
 #   "${PYTHON}" -c "import json;d=json.load(open('${OUT}/생명FAQ_260712.chunks.json'));print(len(d));print(d[0])"
 
 # ── monimo 이벤트 JSON → parser(json_mapping 레코드별) → chunker (레코드마다 1청크) ──────────
-# genon/sites/monimo/activities/parse/config.yaml 의 doc_type=monimo_event 블록이 켜져 있으면(--site monimo)
+# genon/sites/monimo/activities/parse/config.yaml 의 doc_type=event_ifp 블록이 켜져 있으면(--site monimo)
 # eventList[*] 가 레코드마다 청크 1개가 되고 TITLE/EVENT_FROM/EVENT_TO/DETAIL_HTML 이 청크 metadata 로 실린다.
-# 요약본문(SUMMARY_TEXT)은 LLM 생성이라 custom_field_monimo_event.yaml 의 llm_fields.url/model
+# 요약본문(SUMMARY_TEXT)은 LLM 생성이라 custom_field_event_ifp.yaml 의 llm_fields.url/model
 # 설정이 필요하다(LLM 연결·프롬프트까지 그 파일 하나에 인라인되어 있다).
 # LLM 없이 매핑만 확인하려면 같은 파일에서 llm_fields 를 주석 처리하고
 # text_fields 를 [TITLE, DETAIL_TEXT] 로 바꾼다.
 # (doc_type 은 이제 위 MONIMO_CASES 배열에서 기본으로 함께 실행된다)
-# "${PYTHON}" parse_chunk_test.py --site monimo --doc_type monimo_event "../../sample_files/json/monimo_event_sample.json" "${OUT}/"
+# "${PYTHON}" parse_chunk_test.py --site monimo --doc_type event_ifp "../../sample_files/json/monimo_event_sample.json" "${OUT}/"
 # 결과 확인: 제목이 빈 3번째 레코드는 skip 되어 2청크.
 #   "${PYTHON}" -c "import json;d=json.load(open('${OUT}/monimo_event_sample.chunks.json'));print(len(d));print(d[0])"
 

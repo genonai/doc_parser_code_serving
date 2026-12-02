@@ -25,11 +25,11 @@ NOISE_SAMPLE = Path(__file__).resolve().parents[2] / "sample_files" / "text_clea
 
 RULES_CFG = {
     "mode": "safe",
-    "rules": [
-        {"line": r"^\s*목차\s*$"},
-        {"find": r"\[이미지[^\]]*\]", "replace": ""},
-        {"chunk": "^본 문서는 참고용"},
-    ],
+    "rules": {
+        "toc_line": {"line": r"^\s*목차\s*$"},
+        "image_label": {"find": r"\[이미지[^\]]*\]", "replace": ""},
+        "reference_notice": {"chunk": "^본 문서는 참고용"},
+    },
 }
 
 
@@ -48,7 +48,7 @@ def test_find_rule_replaces_in_place():
 
 
 def test_find_rule_uses_the_given_replacement():
-    rules = _rules({"rules": [{"find": r"\[이미지[^\]]*\]", "replace": "(그림)"}]})
+    rules = _rules({"rules": {"image": {"find": r"\[이미지[^\]]*\]", "replace": "(그림)"}}})
     assert tn.apply_rules("본문 [이미지1] 끝", rules) == "본문 (그림) 끝"
 
 
@@ -62,12 +62,13 @@ def test_chunk_rule_is_a_predicate_not_a_substitution():
     assert tn.chunk_dropped("일반 본문", rules) is False
 
 
-def test_rules_apply_in_declared_order():
-    """앞 규칙이 만든 결과를 뒤 규칙이 본다."""
-    rules = _rules({"rules": [
-        {"find": "가", "replace": "나"},
-        {"line": "^나$"},
-    ]})
+@pytest.mark.parametrize("names", [("b_first", "a_second"), ("a_first", "b_second")])
+def test_rules_apply_in_declared_order(names):
+    """이름 순서와 관계없이 적은 순서대로 적용한다. 앞 규칙이 만든 결과를 뒤 규칙이 본다."""
+    rules = _rules({"rules": {
+        names[0]: {"find": "가", "replace": "나"},
+        names[1]: {"line": "^나$"},
+    }})
     assert tn.apply_rules("가\n다", rules) == "다"
 
 
@@ -129,9 +130,9 @@ def test_block_without_mode_is_safe_only_when_it_has_rules():
     규칙이 있으면 켤 의도가 분명하지만, `{mdoe: safe}` 처럼 아무것도 안 읽히는 블록까지
     켜 주면 규칙 없이 문자 위생만 돌아 청크 본문이 조용히 바뀐다(재색인 영향).
     """
-    assert tn.mode_from_cfg({"text_cleanup": {"rules": [{"line": "^x$"}]}}) == tn.MODE_SAFE
+    assert tn.mode_from_cfg({"text_cleanup": {"rules": {"x": {"line": "^x$"}}}}) == tn.MODE_SAFE
     assert tn.mode_from_cfg({"text_cleanup": {"mdoe": "safe"}}) == tn.MODE_OFF
-    assert tn.mode_from_cfg({"text_cleanup": {"mode": "off", "rules": [{"line": "^x$"}]}}) == tn.MODE_OFF
+    assert tn.mode_from_cfg({"text_cleanup": {"mode": "off", "rules": {"x": {"line": "^x$"}}}}) == tn.MODE_OFF
 
 
 def test_block_notation_is_not_accepted_from_request_kwargs():
@@ -139,31 +140,22 @@ def test_block_notation_is_not_accepted_from_request_kwargs():
     assert tn.mode_for({"text_cleanup": RULES_CFG}, "off") == tn.MODE_OFF
 
 
-def test_bad_regex_fails_at_startup():
-    with pytest.raises(ValueError, match="정규식"):
-        _rules({"rules": [{"line": "["}]})
-
-
-def test_unknown_action_key_fails_at_startup():
-    with pytest.raises(ValueError, match="lines"):
-        _rules({"rules": [{"lines": "x"}]})
-
-
-def test_exactly_one_action_per_rule():
-    with pytest.raises(ValueError, match="액션 키"):
-        _rules({"rules": [{"line": "a", "find": "b"}]})
-    with pytest.raises(ValueError, match="액션 키"):
-        _rules({"rules": [{"replace": "b"}]})
-
-
-def test_replace_only_goes_with_find():
-    with pytest.raises(ValueError, match="replace"):
-        _rules({"rules": [{"line": "a", "replace": "b"}]})
-
-
-def test_rules_must_be_a_list():
-    with pytest.raises(ValueError, match="목록"):
-        _rules({"rules": {"line": "a"}})
+@pytest.mark.parametrize("rules,match", [
+    ({"toc": {"line": "["}}, "rules.toc: 정규식"),
+    ({"toc": {"lines": "x"}}, "rules.toc: 미지원 키 .*lines"),
+    ({"toc": {"line": "a", "find": "b"}}, "rules.toc: 동작 키"),
+    ({"toc": {"replace": "b"}}, "rules.toc: 동작 키"),
+    ({"toc": {"line": "a", "replace": "b"}}, "rules.toc: replace"),
+    # rules 바로 아래에 이름 없이 동작 키를 적은 경우
+    ({"line": "a"}, "rules.line: .*object"),
+    ({"목차.줄": {"line": "a"}}, "규칙 이름"),
+    # 옛 목록 형식은 이름 붙인 형식으로 안내한다
+    ([{"line": "a"}], "목록 형식은 지원하지 않음"),
+], ids=["regex", "unknown_key", "two_actions", "no_action", "replace_without_find",
+        "no_name", "bad_name", "old_list"])
+def test_bad_rules_fail_at_startup(rules, match):
+    with pytest.raises(ValueError, match=match):
+        _rules({"rules": rules})
 
 
 def test_rules_of_tolerates_an_instance_without_the_attribute():
@@ -233,7 +225,7 @@ def _make_processor(tmp_path: Path, text_cleanup):
     cfg.setdefault("chunking", {})["text_cleanup"] = text_cleanup
     cfg["chunking"]["chunk_size"] = 1000
     # 정제 결과만 본다. 배포 설정의 청크 검증(drop)이 짧은·빈 청크를 먼저 빼지 않게 끈다.
-    cfg["chunking"].pop("validation", None)
+    cfg.pop("validation", None)
     out = tmp_path / _CONFIG_NAME
     out.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
     try:

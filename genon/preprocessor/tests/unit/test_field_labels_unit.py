@@ -130,7 +130,7 @@ def test_chunk_prefix_carries_the_label_too():
 
 
 # 입력은 모니모 실물 샘플의 값이다.
-_STOCK_INSIGHT_JSON = (  # monimo_stock_insight_sample.txt 1행 detail_desc 의 첫 키
+_CHARTVIEW_SSS_JSON = (  # monimo_chartview_sss_sample.txt 1행 detail_desc 의 첫 키
     '{"trading_strategy": "현재 종가 346.44는 20일선(334.68)과 60일선(369.71) 사이에 위치하며, '
     '5일선(350.73)은 종가 아래에 있음.<BR><BR>8월 13일 RSI는 50.1로 과매도 또는 과매수 구간에 '
     '해당하지 않음."}'
@@ -143,9 +143,9 @@ _CS_SSS_HTML = (  # monimo_cs_sss_sample.json 첫 레코드 answer
 )
 _CS_SLF_INLINE = "모니모 앱에서 OTP  재발급<BR>신청 &amp; 해지는 어떻게 하나요?"  # cs_slf 4번째 question
 _CS_SLF_TEXT = "보험금 청구는 어떻게 하나요?"  # cs_slf 1번째 question
-# monimo_stock_insight_split_sample.txt 를 row_merge 한 DETAIL_DESC 의 일부. 흩어진 조각이
+# monimo_chartview_sss_split_sample.txt 를 row_merge 한 DETAIL_DESC 의 일부. 흩어진 조각이
 # 잘못 이어져 JSON 으로 읽히지 않는다(broken_json). 본문에는 원문 그대로 둔다.
-_STOCK_INSIGHT_BROKEN = (
+_CHARTVIEW_SSS_BROKEN = (
     '{"RSI": "RSI는 8월 7일CD는 시그널선과 교차 상태로, 향후 상향 돌파 시 매수 신호로 '
     '해석됩니다."}, "overall_diagnosis": "단기 반등 이후 방향성 확인이 필요한 구간입니다."}\n'
     '13일 62.16까지 올랐으나, 이후 8월 '
@@ -156,11 +156,11 @@ _STOCK_INSIGHT_BROKEN = (
 @pytest.mark.parametrize(
     "value, plain",
     [
-        (_STOCK_INSIGHT_JSON, True),
+        (_CHARTVIEW_SSS_JSON, True),
         (_CS_SSS_HTML, True),
         (_CS_SLF_INLINE, True),
         (_CS_SLF_TEXT, False),
-        (_STOCK_INSIGHT_BROKEN, False),
+        (_CHARTVIEW_SSS_BROKEN, False),
     ],
     ids=["json", "html", "html_inline", "text", "broken_json"],
 )
@@ -274,11 +274,11 @@ _LABEL_EXEMPT_FIELDS = {"CS_CATEGORY"}
 
 @pytest.mark.unit
 @pytest.mark.parametrize("name", [
-    "custom_field_faq.yaml", "custom_field_cs_sss.yaml",
+    "custom_field_faq_ifp.yaml", "custom_field_cs_sss.yaml",
     "custom_field_cs_slf.yaml", "custom_field_cs_ssf.yaml",
-    # monimo_news 는 원천이 레코드 배열에서 HTML 문서 한 건으로 바뀌면서 본문 필드
+    # news_ifp 는 원천이 레코드 배열에서 HTML 문서 한 건으로 바뀌면서 본문 필드
     # (text_fields)가 없는 `kind: html` 설정이 됐다. 검사 대상이 아니다.
-    "custom_field_monimo_event.yaml",
+    "custom_field_event_ifp.yaml",
 ])
 def test_shipped_configs_name_every_body_field(name):
     """본문 필드는 모두 항목명을 갖는다 — 하나라도 빠지면 그 필드만 값으로 나가 불규칙해진다."""

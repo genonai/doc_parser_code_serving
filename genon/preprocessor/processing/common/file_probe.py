@@ -194,7 +194,25 @@ def detect_unsupported_file(file_path: str) -> str | None:
         return "암호화된 Office 문서"
     if is_ole2 and is_protected_hwp(file_path):
         return "암호화/배포용(DRM) HWP 문서"
+    # 전송 중 끝이 잘린 xlsx·docx 등은 zip 목록(central directory)이 없어 열리지 않는다.
+    # 엑셀 읽기 경로는 그 예외를 사유 코드로 바꾸지 않으므로 여기서 손상 파일로 판정한다.
+    if head.startswith(b"PK\x03\x04") and _is_broken_zip(file_path):
+        return "손상된 파일(zip 구조 손상)"
     return None
+
+
+def _is_broken_zip(file_path: str) -> bool:
+    """zip 목록을 읽을 수 없으면 True. 파일 읽기 오류 등 그 밖의 예외는 판정하지 않는다."""
+    import zipfile
+
+    try:
+        with zipfile.ZipFile(file_path) as zf:
+            zf.namelist()
+    except (zipfile.BadZipFile, EOFError, ValueError):
+        return True
+    except Exception:
+        return False
+    return False
 
 
 # 확장자 계열. 같은 계열 안의 혼동(doc↔docx, hwp↔hwpx, jpg↔png)은 각 처리기가 내용으로
@@ -231,7 +249,7 @@ def _content_family(file_path: str, head: bytes) -> str | None:
             with zipfile.ZipFile(file_path) as zf:
                 names = zf.namelist()
         except Exception:
-            return None  # 손상 zip 은 로더 단계의 PARSE_D009 가 맡는다
+            return None  # 손상 zip 은 detect_unsupported_file 이 먼저 PARSE_D009 로 막는다
         if "[Content_Types].xml" in names:
             return "office"
         if any(n.startswith("Contents/") for n in names):

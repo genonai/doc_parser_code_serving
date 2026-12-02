@@ -182,12 +182,12 @@ def test_shipped_monimo_news_selectors_compile_and_cover_the_requirement(resourc
     """관심소식 출고 설정이 요건표의 다섯 값을 모두 지목하는지 고정한다."""
     base = Path(__file__).resolve().parents[2] / resource_dir
     raw = yaml.safe_load(
-        (base / "custom_field_monimo_news.yaml").read_text(encoding="utf-8")
+        (base / "custom_field_news_ifp.yaml").read_text(encoding="utf-8")
     )
-    internal, extractor = cv2.load(raw, label="custom_field_monimo_news.yaml")
+    internal, extractor = cv2.load(raw, label="custom_field_news_ifp.yaml")
 
     assert extractor == "html_select"
-    compiled = html_select.compile_selectors(internal, label="monimo_news")
+    compiled = html_select.compile_selectors(internal, label="news_ifp")
     assert set(compiled) == {"CUSTOM_TITLE", "CATEGORY", "SUMMARY", "DETAIL", "SOURCE"}
     # 카테고리만 속성에서 온다. 나머지는 요소 텍스트다.
     assert compiled["CATEGORY"]["attr"] == "newsletter-title"
@@ -201,11 +201,11 @@ def test_shipped_monimo_news_extracts_from_the_source_shape(resource_dir):
     """출고 선택자를 원천 모양에 걸어 실제로 값이 나오는지까지 본다."""
     base = Path(__file__).resolve().parents[2] / resource_dir
     raw = yaml.safe_load(
-        (base / "custom_field_monimo_news.yaml").read_text(encoding="utf-8")
+        (base / "custom_field_news_ifp.yaml").read_text(encoding="utf-8")
     )
-    internal, _extractor = cv2.load(raw, label="custom_field_monimo_news.yaml")
+    internal, _extractor = cv2.load(raw, label="custom_field_news_ifp.yaml")
     values = html_select.extract_fields(
-        SAMPLE, html_select.compile_selectors(internal, label="monimo_news")
+        SAMPLE, html_select.compile_selectors(internal, label="news_ifp")
     )
 
     assert values["CUSTOM_TITLE"] == "계산대 없는 무인가게"
@@ -257,7 +257,7 @@ def test_parser_hands_over_source_html_when_an_extractor_wants_it(tmp_path):
     context = {}
 
     _parser_with([_Wanting()])._stash_source_html(
-        str(path), doc_type="monimo_news", _enrichment_context=context
+        str(path), doc_type="news_ifp", _enrichment_context=context
     )
 
     assert html_select.SOURCE_HTML_KEY in context
@@ -299,10 +299,10 @@ NEWS_SAMPLE = "TD00008415_d_5199.html.json"
 def _shipped_selectors(resource_dir: str = SITE_MONIMO) -> dict:
     base = Path(__file__).resolve().parents[2] / resource_dir
     raw = yaml.safe_load(
-        (base / "custom_field_monimo_news.yaml").read_text(encoding="utf-8")
+        (base / "custom_field_news_ifp.yaml").read_text(encoding="utf-8")
     )
-    internal, _extractor = cv2.load(raw, label="custom_field_monimo_news.yaml")
-    return html_select.compile_selectors(internal, label="monimo_news")
+    internal, _extractor = cv2.load(raw, label="custom_field_news_ifp.yaml")
+    return html_select.compile_selectors(internal, label="news_ifp")
 
 
 def _news_sample_content() -> str:

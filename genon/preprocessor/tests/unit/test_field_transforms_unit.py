@@ -96,7 +96,7 @@ def test_percent_floors_ratio(value, expected):
 
 
 @pytest.mark.unit
-# 첫 두 건은 실물 발췌다(sample_files/monimo/monimo_shopping_hpp_sample_keep.json, pid=S230300858907).
+# 첫 두 건은 실물 발췌다(sample_files/monimo/monimo_shop_hpp_sample_keep.json, pid=S230300858907).
 # dict 원소는 실물 keywords 에 없지만 해시할 수 없는 원소를 받는 분기라 합성으로 둔다.
 @pytest.mark.parametrize("value,expected", [
     (["스푼&포크", "타이니트윌쿨", "타이니트윌쿨",

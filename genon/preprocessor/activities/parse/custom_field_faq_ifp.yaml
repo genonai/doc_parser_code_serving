@@ -1,7 +1,7 @@
-# faq(자주 묻는 질문) custom_fields
+# FAQ(모니모) — faq_ifp custom_fields
 
 schema: v2
-doc_type: faq
+doc_type: faq_ifp
 source:
   kind: records
   records_at: faqMenuList

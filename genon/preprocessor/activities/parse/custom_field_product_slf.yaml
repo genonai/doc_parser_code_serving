@@ -1,4 +1,4 @@
-# product_slf(삼성생명 상품설명서) custom_fields
+# 상품설명(생명) — product_slf custom_fields
 
 schema: v2
 doc_type: product_slf
@@ -9,6 +9,10 @@ source:
       front_matter:
         exclude_text_fields: ['*']
         on_missing: warn
+      # heading 바로 뒤 yaml 블록의 context_path 를 chunk HEADER 경로로 쓰고 블록은 본문에서 뺀다
+      heading_metadata:
+        header_from: context_path
+        exclude_text_fields: ['*']
       text_fence:
         enable: true
         langs: ['', text]
@@ -18,7 +22,7 @@ source:
         exclude: ['## 문서 개요', '## 핵심 키워드', '## 내용 색인', '## 원문*쪽-목차']
 fields:
   created_date:
-    alias: [created_at]
+    alias: [created_at, sales_start_date]
     transform: date_int
   PRODUCT_C:
     alias: [product_code, product_codes]
@@ -26,36 +30,39 @@ fields:
   GROUP_C:
     const: SLF
   SALE_STATUS:
-    const: SALE
+    alias: [sales_status]
+    values:
+      SALE: [판매중, SALE]
+      SUSP: [판매종료, 판매중지, SUSP]
+    default: SALE
   BIZ_ID:
     alias: [$file]
     transform: {name: hash, prefix: SLF_PROD_, length: 16}
     default: null
   PRODUCT_NM:
-    alias: [title]
+    alias: [title, $h1]     # $h1 = 문서 첫 H1 제목(메타 블록에 title 이 없는 원천)
     transform:
     - {name: regex_sub, pattern: '\s*상품요약서$', repl: ''}
   PRODUCT_ATTRS:
-    alias: [sales_period, version]
+    alias: [sales_start_date, sales_period, version]
     transform:
     - {name: regex_sub, pattern: '\s+', repl: ' '}
     - {name: regex_extract, pattern: '^\s*([^~]*?)(?:\s*~\s*.*)?$'}
     - date_int
     - {name: to_json, key: "created_at"}
   VALID_FROM:
-    alias: [sales_period, version]
+    alias: [sales_start_date, sales_period, version]
     transform:
     - {name: regex_sub, pattern: '\s+', repl: ' '}
     - {name: regex_extract, pattern: '^\s*([^~]*?)(?:\s*~\s*.*)?$'}
     - date_int
-  # 종료일이 숫자 없는 글자(진행중 등)면 99991231, `~` 가 없으면 0(날짜 없음)으로 둔다
+  # 마지막 `~` 뒤(`~` 가 없으면 값 전체)를 종료일로 읽는다. 비었거나(sales_end_date: "", `2026-11-11 ~ `)
+  # 날짜가 아니면(진행중 등) 99991231, 원천에 키가 없으면 0(날짜 없음)이다
   VALID_TO:
-    alias: [sales_period, version]
+    alias: [sales_end_date, sales_period, version]
     transform:
-    - {name: regex_sub, pattern: '\s+', repl: ' '}
-    - {name: regex_extract, pattern: '~\s*(.*?)\s*$'}
-    - {name: regex_sub, pattern: '^\D+$', repl: '99991231'}
-    - date_int
+    - {name: regex_extract, pattern: '([^~]*)$'}
+    - {name: date_int, on_empty: 99991231, on_error: 99991231}
 body:
   once: [created_date]
   labels:

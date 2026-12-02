@@ -396,7 +396,7 @@ def _product_slf_round_trip() -> list[dict]:
             / "sample_files" / "monimo" / "monimo_product_slf_sample.md"
         )
         # 표 설명은 끈다 — 모니모 preset 주소가 자리표시값(<…>)이라 호출이 실패하고, 모니모 설정
-        # defaults.llm_call_failure: fail 이 그 실패로 parse 를 중단한다.
+        # validation.checks.llm_call_failure: fail 이 그 실패로 parse 를 중단한다.
         payload = await parser(request, str(source), doc_type="product_slf", log_level=3,
                                table_text_desc=0)
         vectors = await ChunkProcessor()(
@@ -526,6 +526,95 @@ def test_duplicate_targets_are_still_rejected():
                 "metadata_fields": {"created_at": "X", "author": ["X"]},
             }},
         }])
+
+
+# 상품생명·상품화재 캡쳐 형식(#830)을 줄인 원천 — H1, 검색용 제목 줄, `~~~yaml` 메타 블록, 섹션.
+FENCED_SOURCE = """# 개인용애니카자동차보험
+개인용애니카자동차보험
+
+~~~yaml
+product_code: "20051"
+sales_status: "판매중"
+hierarchy_outline: |
+  # 개인용애니카자동차보험
+  ## [ 상품 요약서 ]
+~~~
+
+## [ 상품 요약서 ]
+
+~~~yaml
+context_path: ["개인용애니카자동차보험", "[ 상품 요약서 ]"]
+~~~
+
+본문
+"""
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("fence", ["~~~", "```"])
+@pytest.mark.parametrize("exclude", [["*"], ["hierarchy_outline"]])
+def test_yaml_fence_before_first_subheading_is_front_matter(tmp_path: Path, fence, exclude):
+    """1행이 `---` 가 아니면 첫 `##` 앞의 yaml 펜스를 front matter 로 읽고 그 펜스만 본문에서 뺀다.
+
+    일부 키만 빼면 남은 키를 같은 자리에 같은 펜스 형식으로 다시 쓴다. 섹션 뒤 펜스는 대상이 아니다.
+    """
+    text = FENCED_SOURCE.replace("~~~", fence)
+    source = tmp_path / "20051.md"
+    source.write_text(text, encoding="utf-8")
+    spec = MarkdownFrontMatterSpec.from_config({
+        "doc_type": "product_ssf", "extractor": "llm",
+        "markdown": {"front_matter": {"exclude_text_fields": exclude}},
+        "front_matter_map": {"PRODUCT_C": ["product_code"], "SALE_STATUS": ["sales_status"]},
+    })
+
+    result = spec.parse(source)
+
+    assert result.metadata == {"PRODUCT_C": "20051", "SALE_STATUS": "판매중"}
+    head = "# 개인용애니카자동차보험\n개인용애니카자동차보험\n\n"
+    if exclude == ["*"]:
+        assert result.filtered_text == head + text[text.index("\n## "):]
+    else:
+        assert result.filtered_text.startswith(
+            f"{head}{fence}yaml\nproduct_code: '20051'\nsales_status: 판매중\n{fence}\n\n## [ 상품 요약서 ]")
+    assert "hierarchy_outline" not in result.filtered_text
+    assert "context_path" in result.filtered_text
+
+
+@pytest.mark.unit
+def test_request_front_matter_overrides_source_values(tmp_path: Path):
+    """요청 params 의 `front_matter` 를 원천 값 위에 키 단위로 덮는다(겹치면 요청 값 우선).
+
+    원천에 front matter 가 없어도 요청 값만으로 metadata 를 만들고, 요청 값은 본문·프롬프트에 넣지
+    않는다. object 가 아니면 요청 형식 오류로 멈춘다.
+    """
+    from genon.preprocessor.processing.core.errors import GenosServiceException
+    from genon.preprocessor.processing.core.parser import ParserCore
+
+    spec = MarkdownFrontMatterSpec.from_config({
+        "doc_type": "product_ssf", "extractor": "llm",
+        "markdown": {"front_matter": {"exclude_text_fields": ["*"]}},
+        "front_matter_map": {"PRODUCT_C": ["product_code"], "SALE_STATUS": ["sales_status"]},
+    })
+    fenced = tmp_path / "fenced.md"
+    fenced.write_text(FENCED_SOURCE, encoding="utf-8")
+    plain = tmp_path / "plain.md"
+    plain.write_text("# 제목\n본문\n", encoding="utf-8")
+    (tmp_path / "out").mkdir()
+    overrides = {"sales_status": "판매중지"}
+
+    # ParserCore._prepare_markdown 은 사설 정적 메소드지만, 요청 params 가 front matter 에 닿는 자리다.
+    path, ctx = ParserCore._prepare_markdown(
+        str(fenced), str(tmp_path / "out"), spec, None, front_matter_overrides=overrides)
+    assert ctx["metadata"] == {"PRODUCT_C": "20051", "SALE_STATUS": "판매중지"}
+    assert "판매중지" not in ctx["prompt_prefix"] + Path(path).read_text(encoding="utf-8")
+
+    path, ctx = ParserCore._prepare_markdown(
+        str(plain), str(tmp_path), spec, None, front_matter_overrides=overrides)
+    assert (path, ctx["metadata"]) == (str(plain), {"SALE_STATUS": "판매중지"})
+
+    with pytest.raises(GenosServiceException, match="front_matter 값이 object 가 아님"):
+        ParserCore._prepare_markdown(
+            str(plain), str(tmp_path), spec, None, front_matter_overrides="판매중지")
 
 
 # ── document 의 공통 필드 값 파이프라인(values / transform / template) ────────
@@ -731,3 +820,171 @@ def test_front_matter_array_value_is_flattened(tmp_path: Path, line, expected):
     fields = enricher._normalize_output_fields({}, spec.parse(sample).metadata)
 
     assert fields["PRODUCT_C"] == expected
+
+
+SALES_FENCED_SOURCE = """# 무배당 상해보험
+무배당 상해보험
+
+~~~yaml
+product_code: "ZPB257140"
+{lines}
+~~~
+
+## [ 상품 요약서 ]
+본문
+"""
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("lines, overrides, expected", [
+    # 판매 중: 종료일이 비어 있으면 99991231
+    ('sales_start_date: "20261111"\nsales_end_date: ""\nsales_period: "2026-11-11 ~ "', None,
+     (20261111, 99991231)),
+    # YYYYMMDD 종료일이 VALID_TO 변환 체인을 지난다
+    ('sales_start_date: "20260101"\nsales_end_date: "20260305"\nsales_period: "2026-01-01 ~ 2026-03-05"',
+     None, (20260101, 20260305)),
+    # 요청 front_matter 의 판매기간이 원천 값보다 우선한다(새 키 우선도 이 행이 보인다)
+    ('sales_start_date: "20260101"\nsales_end_date: "20260305"\nsales_period: "2026-01-01 ~ 2026-03-05"',
+     {"sales_start_date": "20250101", "sales_end_date": ""}, (20250101, 99991231)),
+    # 새 키가 없는 원천은 sales_period 를 쓴다. `~` 뒤가 비면 99991231
+    ('sales_period: "2025-12-1 ~ "', None, (20251201, 99991231)),
+    # 공백뿐인 종료일도 빈 값이고, 구분자 있는 날짜 표기도 종료일로 읽는다
+    ('sales_start_date: "20260101"\nsales_end_date: " "', None, (20260101, 99991231)),
+    ('sales_start_date: "20260101"\nsales_end_date: "26.03.05"', None, (20260101, 20260305)),
+    # `~` 가 없는 sales_period 는 값 전체를 종료일로 읽는다
+    ('sales_period: "2026-01-01"', None, (20260101, 20260101)),
+])
+def test_product_sales_dates_prefer_new_keys(tmp_path: Path, lines, overrides, expected):
+    """VALID_FROM·VALID_TO 는 sales_start_date·sales_end_date 를 먼저 쓰고, 종료일이 비면 99991231 이다.
+
+    VALID_TO 는 마지막 `~` 뒤(없으면 값 전체)를 읽고, 빈 값(공백뿐 포함)은 `date_int` 의
+    `on_empty` 가 99991231 로 바꾼다. 사이트 설정으로 확인한다.
+    """
+    fields = _product_ssf_fields(tmp_path, lines, overrides)
+
+    assert (fields["VALID_FROM"], fields["VALID_TO"]) == expected
+
+
+def _product_ssf_fields(tmp_path: Path, lines: str, overrides) -> dict:
+    """SALES_FENCED_SOURCE 에 lines 를 넣고 모니모 product_ssf 설정으로 필드를 만든다."""
+    base = PREPROCESSOR_DIR / SITE_MONIMO
+    name = "custom_field_product_ssf.yaml"
+    sample = tmp_path / "ZPB257140.md"
+    sample.write_text(SALES_FENCED_SOURCE.format(lines=lines), encoding="utf-8")
+
+    enricher = CustomFieldsEnricher(config_file=name, resource_path=str(base),
+                                    model_presets=sibling_presets(base / name))
+    spec = build_markdown_front_matter_specs([{
+        "doc_type": "product_ssf", "extractor": "llm",
+        "config_file": name, "resource_path": str(base),
+    }])[0]
+    return enricher._normalize_output_fields({}, spec.parse(sample, overrides).metadata)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("lines, overrides, expected", [
+    ('sales_status: "판매중지"', None, "SUSP"),
+    ('sales_status: ""', None, "SALE"),
+    ("sales_status: null", None, "SALE"),
+    # 요청의 빈 값도 원천 값을 덮은 뒤 default 로 채운다
+    ('sales_status: "판매중지"', {"sales_status": None}, "SALE"),
+    ('sales_status: "판매중지"', {"sales_status": ""}, "SALE"),
+])
+def test_product_empty_sales_status_uses_default(tmp_path: Path, lines, overrides, expected):
+    """판매상태가 null·빈 문자열이면 키가 없을 때와 같이 default(SALE)다."""
+    assert _product_ssf_fields(tmp_path, lines, overrides)["SALE_STATUS"] == expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("text, overrides, expected", [
+    # 메타 블록에 title 이 없으면 첫 H1. 코드 펜스 안의 `# ` 줄은 H1 이 아니다
+    ("```text\n# 펜스 안\n```\n# 개인용애니카자동차보험\n\n~~~yaml\nproduct_code: \"20051\"\n~~~\n", None,
+     "개인용애니카자동차보험"),
+    # title 이 있으면 title(앞에 적은 별칭 우선)
+    ('---\ntitle: "원천 제목"\n---\n# H1 제목\n', None, "원천 제목"),
+    # 메타 블록이 없거나 읽지 못해도 H1 은 읽는다(on_missing·on_invalid 기본 ignore)
+    ("# 진짜 제목\n본문\n", None, "진짜 제목"),
+    ("# 진짜 제목\n~~~yaml\ntitle: [\n~~~\n본문\n", None, "진짜 제목"),
+])
+def test_h1_alias_reads_first_h1_title(tmp_path: Path, text, overrides, expected):
+    """예약 별칭 `$h1` 은 문서 첫 H1 의 텍스트이며, 다른 원천키와 섞어 순서대로 고른다."""
+    source = tmp_path / "doc.md"
+    source.write_text(text, encoding="utf-8")
+    spec = MarkdownFrontMatterSpec.from_config({
+        "doc_type": "product_ssf", "extractor": "llm",
+        "markdown": {"front_matter": {"exclude_text_fields": ["*"]}},
+        "front_matter_map": {"PRODUCT_NM": ["title", "$h1"]},
+    })
+
+    result = spec.parse(source, overrides)
+
+    assert result.metadata == {"PRODUCT_NM": expected}
+    assert "$h1" not in result.source_fields
+
+
+@pytest.mark.unit
+def test_missing_front_matter_with_request_values_logs_info(tmp_path: Path, caplog):
+    """요청 front_matter 값이 있으면 메타 블록이 없어도 경고하지 않고 요청 값 사용 사실을 INFO 로 남긴다."""
+    source = tmp_path / "plain.md"
+    source.write_text("# 제목\n본문\n", encoding="utf-8")
+    spec = MarkdownFrontMatterSpec.from_config({
+        "doc_type": "product_ssf", "extractor": "llm",
+        "markdown": {"front_matter": {"on_missing": "warn"}},
+        "front_matter_map": {"SALE_STATUS": ["sales_status"]},
+    })
+
+    with caplog.at_level("INFO"):
+        result = spec.parse(source, {"sales_status": "판매중"})
+
+    assert result.metadata == {"SALE_STATUS": "판매중"}
+    missing = [r for r in caplog.records if "front matter 없음" in r.getMessage()]
+    assert [(r.levelname, r.getMessage()) for r in missing] == [
+        ("INFO", "plain.md front matter 없음: 요청 front_matter 값 사용 (키=['sales_status'])")]
+
+
+@pytest.mark.unit
+def test_alias_missing_warning_skips_fields_with_default(tmp_path: Path, caplog):
+    """default 를 지정한 목표필드는 원천키가 없어도 default 로 채워지므로 누락 경고에서 뺀다."""
+    # 사이트 설정으로 기동 경로(build_markdown_front_matter_specs)를 지나야 자식 yaml 의 default 가 실린다
+    base = PREPROCESSOR_DIR / SITE_MONIMO
+    source = tmp_path / "old.md"
+    source.write_text('---\ntitle: "상품"\n---\n# 제목\n본문\n', encoding="utf-8")
+    spec = build_markdown_front_matter_specs([{
+        "doc_type": "product_ssf", "extractor": "llm",
+        "config_file": "custom_field_product_ssf.yaml", "resource_path": str(base),
+    }])[0]
+
+    with caplog.at_level("WARNING"):
+        spec.parse(source)
+
+    missing = [r.getMessage() for r in caplog.records if "별칭 원천 키 누락" in r.getMessage()]
+    assert len(missing) == 1 and "SALE_STATUS" not in missing[0] and "VALID_FROM" in missing[0]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("llm_result, warned", [({}, False), ({"SALE_STATUS": "SUSP"}, True)])
+def test_front_matter_override_warning_compares_only_llm_values(
+    tmp_path: Path, caplog, llm_result, warned,
+):
+    """front matter 값과 다르다는 경고는 LLM 이 실제로 낸 값과 비교할 때만 남긴다(default 로 채운 값 제외)."""
+    config = """
+schema: v2
+source:
+  kind: document
+  pre:
+    markdown:
+      front_matter: {exclude_text_fields: ['*']}
+fields:
+  SALE_STATUS: {alias: [sales_status], default: SALE}
+llm:
+- out: [SALE_STATUS]
+  endpoint: {url: "http://example/v1/chat/completions", model: model}
+  prompt: {user: "{{raw_text}}"}
+"""
+    enricher, _spec = _pipeline_enricher(tmp_path, config)
+
+    with caplog.at_level("WARNING"):
+        fields = enricher._normalize_output_fields(llm_result, {"SALE_STATUS": "판매종료"})
+
+    assert fields["SALE_STATUS"] == "판매종료"
+    assert any("LLM 추출값이 달라" in r.getMessage() for r in caplog.records) is warned

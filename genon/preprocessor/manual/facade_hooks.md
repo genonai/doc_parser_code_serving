@@ -147,7 +147,7 @@ core 메소드가 받습니다. `edit_input`·`edit_chunk`·`edit_output` 의 `*
               ((".tsv",), "route_tabular")) + (... 기존 표 그대로 ...)
 
     def edit_input(self, ext, doc_type, data, work_dir=None, **kwargs):
-        if ext == ".xml" and doc_type == "monimo_event":
+        if ext == ".xml" and doc_type == "event_ifp":
             events = [{c.tag: c.text for c in ev}
                       for ev in ET.parse(data).getroot().find("eventList")]
             out = os.path.join(work_dir, "converted.json")
@@ -157,7 +157,7 @@ core 메소드가 받습니다. `edit_input`·`edit_chunk`·`edit_output` 의 `*
         return data
 ```
 
-실측(#363)으로 `.xml` → `monimo_event`(3청크, `GROUP_C` 정상), `.tsv` → `faq`(3청크)가
+실측(#363)으로 `.xml` → `event_ifp`(3청크, `GROUP_C` 정상), `.tsv` → `faq_ifp`(3청크)가
 위 방식으로 통했습니다. 등록 전에는 둘 다 1청크에 목표필드가 비어 있었습니다.
 
 **먼저 ROUTES 에 등록한 다음 시험하세요.** 등록 전에 넣으면 캐치올(`route_other`)이 받아

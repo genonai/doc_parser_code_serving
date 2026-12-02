@@ -140,17 +140,17 @@ def list_doc_types(activity: str = PARSE_STAGE, activities_dir: Path | None = No
     """모든 등록 → `{activity, unknown_doc_type, doc_types: [{doc_type, config_file, enable, description,
     registered_in, removable, copyable}]}`.
 
+    `unknown_doc_type` 은 설정 `validation.checks.unknown_doc_type` 을 기동과 같은 해석기로 읽은 값(report | fail)이다.
     규칙 파일 이름 순이다. 규칙 파일의 `doc_type` 이 목록이면 이름마다 한 항목이다.
     등록은 규칙 파일 한 가지라 `enable` 은 늘 true, `registered_in` 은 늘 `rule_file` 이다(Studio 응답 형태 유지).
     `removable` 은 `remove --name <doc_type>` 이, `copyable` 은 `add --from <doc_type>` 이 거부하지 않는지다.
     두 값은 그 명령의 거부 검사(`_removal`·`_copy_check`)를 그대로 불러 정하므로 명령 결과와 어긋나지 않는다.
     """
-    from genon.preprocessor.processing.common.parser_config import resolve_unknown_doc_type_policy
+    from genon.preprocessor.processing.common.parser_config import parse_validation
 
     act = _load(activity, activities_dir)
-    defaults = act.config.get("defaults")
     try:
-        policy = resolve_unknown_doc_type_policy((defaults if isinstance(defaults, dict) else {}).get("unknown_doc_type"))
+        policy = parse_validation(act.config)["unknown_doc_type"]
     except ValueError as exc:
         raise DocTypeError("config_invalid", f"{act.label()} 읽기 실패: {exc}") from exc
     entries = []

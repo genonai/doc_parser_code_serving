@@ -289,7 +289,7 @@ def warn_unproducible_text_fields(cfg: dict, *, label: str) -> None:
     결국 청킹에서 `chunk length is 0` 으로 터진다(원인과 에러 지점이 다르다).
     `llm_fields` 를 주석 처리하면서 그 출력 필드를 `text_fields` 에 남겨 두는 실수가 가장 흔하다.
 
-    실패가 아니라 경고인 이유: 출고 `custom_field_monimo_event.yaml` 이 현재 이 상태라
+    실패가 아니라 경고인 이유: 출고 `custom_field_event_ifp.yaml` 이 현재 이 상태라
     hard error 로 두면 서비스가 기동하지 않는다.
     """
     unproducible = [
@@ -411,7 +411,7 @@ def collect_target_field_names(cfg: dict) -> set[str]:
 
 
 # ── 여러 행을 한 레코드로 접기(row_merge) ────────────────────────────────────
-# 원천이 값 하나를 여러 행에 나눠 보내는 스키마가 있다. 모니모 AI차트뷰(stock_insight)는
+# 원천이 값 하나를 여러 행에 나눠 보내는 스키마가 있다. 모니모 AI차트뷰(chartview_sss)는
 # 한 종목의 세부내용 JSON 하나를 `ntc_objline` 1..N 으로 **문자 단위 절단**해 뿌린다 —
 # 실제 원천에 `"price_pat` / `tern_desc":` 처럼 키 이름 중간에서 끊긴 사례가 있다.
 # 그래서 기본 separator 는 빈 문자열이다. 구분자를 끼우면 JSON 이 복원되지 않는다.

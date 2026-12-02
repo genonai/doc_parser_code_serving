@@ -1,4 +1,4 @@
-# product_hpp(삼성카드 상품 안내) custom_fields
+# 상품설명(카드) — product_hpp custom_fields
 
 schema: v2
 doc_type: product_hpp

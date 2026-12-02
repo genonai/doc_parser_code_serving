@@ -53,21 +53,43 @@ def test_doc_type_matching_is_normalized_and_missing_config_is_wildcard():
     assert matches_doc_type(None, "anything")
 
 
+_VALIDATION_DEFAULTS = {"unknown_doc_type": "report", "llm_call_failure": "report",
+                        "extension_mismatch": "disabled", "broken_table": "disabled"}
+
+
 @pytest.mark.unit
-@pytest.mark.parametrize("resolve", [
-    pcfg.resolve_unknown_doc_type_policy, pcfg.resolve_llm_call_failure_policy,
+@pytest.mark.parametrize("cfg,expected", [
+    ({}, {}),
+    ({"validation": None}, {}),
+    ({"validation": {"checks": {"unknown_doc_type": " FAIL ", "llm_call_failure": "report",
+                                "extension_mismatch": "report", "broken_table": "fail"}}},
+     {"unknown_doc_type": "fail", "extension_mismatch": "report", "broken_table": "fail"}),
+    # 허용 값 밖: 오타·yaml bool(off)·null·검사마다 다른 허용 값
+    ({"validation": {"checks": {"llm_call_failure": "fial"}}}, "llm_call_failure 값 오류"),
+    ({"validation": {"checks": {"broken_table": False}}}, "broken_table 값 오류"),
+    ({"validation": {"checks": {"extension_mismatch": None}}}, "extension_mismatch 값 오류"),
+    ({"validation": {"checks": {"unknown_doc_type": "disabled"}}}, "unknown_doc_type 값 오류"),
+    ({"validation": {"checks": {"unknown_doc_type": "warn"}}}, "warn 은 report 로 지정 필요"),
+    # 모르는 키·검사 이름
+    ({"validation": {"enable": True}}, "지원하지 않는 키 enable"),
+    ({"validation": {"checks": {"broken_tables": "fail"}}}, "지원하지 않는 검사 broken_tables"),
+    # 옛 위치: 새 키와 새 값을 안내하고, 새 키와 함께 있으면 옛 키 삭제를 안내한다
+    ({"defaults": {"llm_call_failure": "warn"}}, "validation.checks.llm_call_failure: report 로 지정 필요"),
+    ({"defaults": {"unknown_doc_type": "fail"}}, "validation.checks.unknown_doc_type: fail 로 지정 필요"),
+    # 옛 키는 한 번에 모두 알린다(앞의 defaults 키 다음 formats 키도 메시지에 있어야 함)
+    ({"defaults": {"unknown_doc_type": "fail"}, "formats": {"verify_extension": True}},
+     "validation.checks.extension_mismatch: fail 로 지정 필요"),
+    ({"formats": {"verify_table_markup": False}}, "validation.checks.broken_table: disabled 로 지정 필요"),
+    ({"formats": {"verify_table_markup": True}, "validation": {"checks": {"broken_table": "fail"}}},
+     "formats.verify_table_markup 삭제 필요"),
 ])
-@pytest.mark.parametrize("value,expected", [
-    (None, "warn"), ("", "warn"), ("warn", "warn"), (" FAIL ", "fail"), ("fial", ValueError),
-    (False, ValueError), (0, ValueError),
-])
-def test_warn_fail_policy_defaults_to_warn_and_rejects_typo(resolve, value, expected):
-    """defaults.unknown_doc_type·llm_call_failure — 오기입은 ValueError 로 기동을 막는다."""
-    if expected is ValueError:
-        with pytest.raises(ValueError):
-            resolve(value)
+def test_parse_validation(cfg, expected):
+    """parse 설정 validation.checks — 적지 않은 검사는 기본값, 오기입·옛 위치 키는 ValueError 로 기동을 막는다."""
+    if isinstance(expected, str):
+        with pytest.raises(ValueError, match=expected):
+            pcfg.parse_validation(cfg)
     else:
-        assert resolve(value) == expected
+        assert pcfg.parse_validation(cfg) == {**_VALIDATION_DEFAULTS, **expected}
 
 
 @pytest.mark.unit
@@ -76,7 +98,7 @@ def test_warn_fail_policy_defaults_to_warn_and_rejects_typo(resolve, value, expe
     ([{"doc_type": ["card", "faq"]}], " FAQ ", "fail", "pass"),
     ([{"doc_type": "cs_ssf"}], None, "fail", "pass"),
     ([{"doc_type": "cs_ssf"}, {"config_file": "all.yaml"}], "other", "fail", "pass"),
-    ([{"doc_type": "cs_hpp"}], "cs_ssf", "warn", "warn"),
+    ([{"doc_type": "cs_hpp"}], "cs_ssf", "report", "report"),
     ([], "cs_ssf", "fail", "fail"),
 ])
 def test_check_doc_type_configured_by_policy(cfgs, doc_type, policy, outcome, caplog):
@@ -87,11 +109,11 @@ def test_check_doc_type_configured_by_policy(cfgs, doc_type, policy, outcome, ca
         return
     with caplog.at_level(logging.WARNING):
         pcfg.check_doc_type_configured(cfgs, doc_type, policy, RuntimeError)
-    assert ("custom_fields 등록 없음" in caplog.text) == (outcome == "warn")
+    assert ("custom_fields 등록 없음" in caplog.text) == (outcome == "report")
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("policy", ["fail", "warn"])
+@pytest.mark.parametrize("policy", ["fail", "report"])
 def test_unknown_doc_type_message_names_the_config_file(policy, caplog):
     """안내는 실제로 읽은 설정 파일을 가리킨다 — 모르면 원형 경로가 아니라 "이 activity 의 config.yaml"(#627)."""
     for config_path, expected in [("activities/parse_q1/config.yaml", "activities/parse_q1/config.yaml"),
@@ -558,27 +580,27 @@ _RESOURCE_DIRS = [SITE_MONIMO]
 # 경로가 있어야 한다"는 뜻이다 — column_map/key_map 매핑, constants 고정, defaults 기본값
 # 중 하나로는 채워져야 하고, nulls 에만 선언돼 있으면 적재 시 터진다.
 _REQUIRED_BY_DOC_TYPE = {
-    "custom_field_menu.yaml":          ["GROUP_C", "MENU_NM"],
-    "custom_field_term.yaml":          ["GROUP_C", "TERM", "TERM_NORM", "DEFINITION", "STATUS"],
-    "custom_field_faq.yaml":           ["GROUP_C", "QUESTION", "ANSWER", "STATUS"],
-    "custom_field_monimo_event.yaml":  ["GROUP_C", "CUSTOM_TITLE"],
-    "custom_field_monimo_news.yaml":   ["GROUP_C", "CUSTOM_TITLE"],
+    "custom_field_menu_ifp.yaml":      ["GROUP_C", "MENU_NM"],
+    "custom_field_term_ifp.yaml":      ["GROUP_C", "TERM", "TERM_NORM", "DEFINITION", "STATUS"],
+    "custom_field_faq_ifp.yaml":       ["GROUP_C", "QUESTION", "ANSWER", "STATUS"],
+    "custom_field_event_ifp.yaml":     ["GROUP_C", "CUSTOM_TITLE"],
+    "custom_field_news_ifp.yaml":      ["GROUP_C", "CUSTOM_TITLE"],
     "custom_field_cs_slf.yaml":        ["GROUP_C", "CUSTOM_TITLE"],
     "custom_field_cs_ssf.yaml":        ["GROUP_C", "CUSTOM_TITLE"],
     "custom_field_cs_sss.yaml":        ["GROUP_C", "CUSTOM_TITLE"],
-    "custom_field_stock_insight.yaml": ["GROUP_C", "JONG_CODE", "JONG_NM", "ANALYSIS_DATE"],
+    "custom_field_chartview_sss.yaml": ["GROUP_C", "JONG_CODE", "JONG_NM", "ANALYSIS_DATE"],
 }
 
 # 날짜 메타데이터는 원천의 YYMMDD·YYYYMMDD·구분자 표기를 모두 YYYYMMDD 정수로 고정한다.
 # 운영과 개발 설정을 함께 검사해 한쪽만 누락되는 배포 차이를 막는다.
 _DATE_INT_FLEX_FIELDS = {
-    "custom_field_faq.yaml": ["SRC_LAST_MOD_DT"],
-    "custom_field_menu.yaml": ["SRC_LAST_MOD_DT"],
-    "custom_field_term.yaml": ["SRC_LAST_MOD_DT"],
-    "custom_field_monimo_event.yaml": ["EVENT_FROM", "EVENT_TO"],
+    "custom_field_faq_ifp.yaml": ["SRC_LAST_MOD_DT"],
+    "custom_field_menu_ifp.yaml": ["SRC_LAST_MOD_DT"],
+    "custom_field_term_ifp.yaml": ["SRC_LAST_MOD_DT"],
+    "custom_field_event_ifp.yaml":     ["EVENT_FROM", "EVENT_TO"],
     # 관심소식은 목록이 없다 - 원천이 상세 HTML 한 벌(`wcmsData.html.content`)로 바뀌면서
     # 날짜 필드 자체가 사라졌다(예전 `NEWS_TO` 는 eventList 레코드의 `개시 종료일` 이었다).
-    "custom_field_stock_insight.yaml": ["NEWS_DATE", "ANALYSIS_DATE"],
+    "custom_field_chartview_sss.yaml": ["NEWS_DATE", "ANALYSIS_DATE"],
 }
 
 # TB_* 쪽에 컬럼 기본값이 있어 config 가 값을 주지 않아도 적재가 되는 NOT NULL 컬럼.
@@ -632,7 +654,7 @@ def test_shipped_monimo_configs_cover_not_null_columns(resource_dir, config_name
     # extractor: html_select — 원문 HTML 선택자가 값 확보 경로다(v2 `fields.<이름>.select`).
     mapped |= set(cfg.get("select_map") or {})
     # 다른 필드를 조합해 만드는 값도 확보 경로다(v2 `fields.<이름>.template`).
-    # 예: stock_insight 의 JONG_CODE = "{{JONG_CODE_ORG}}_{{NEWS_DATE}}".
+    # 예: chartview_sss 의 JONG_CODE = "{{JONG_CODE_ORG}}_{{NEWS_DATE}}".
     mapped |= set(cfg.get("derive") or {})
 
     missing = [c for c in _REQUIRED_BY_DOC_TYPE[config_name]
@@ -666,7 +688,7 @@ def test_shipped_monimo_configs_use_db_column_names(resource_dir, config_name):
 
 
 # ── row_merge: 여러 행에 쪼개져 오는 값을 한 레코드로 접기 ───────────────────
-# 모니모 AI차트뷰(stock_insight) 원천은 한 종목의 세부내용 JSON 하나를 게시물 라인번호
+# 모니모 AI차트뷰(chartview_sss) 원천은 한 종목의 세부내용 JSON 하나를 게시물 라인번호
 # 1..N 으로 **문자 단위 절단**해 행마다 뿌린다. 구분자를 끼우면 JSON 이 복원되지 않는다.
 
 def _write_row_merge_cfg(tmp_path: Path, **overrides) -> Path:
@@ -715,12 +737,12 @@ def _row_merge_rows(order=(1, 2, 3)):
 
 
 def _build(mapper, rows, sheet="Sheet"):
-    return mapper.build_fields({"data": [{"sheet_name": sheet, "data_rows": rows}]}, "stock_insight")
+    return mapper.build_fields({"data": [{"sheet_name": sheet, "data_rows": rows}]}, "chartview_sss")
 
 
 def _mapper(config_path: Path, tmp_path: Path):
     return TabularCustomFieldsMapper(
-        doc_type="stock_insight", extractor="tabular_mapping",
+        doc_type="chartview_sss", extractor="tabular_mapping",
         config_file=config_path.name, resource_path=str(tmp_path),
     )
 
@@ -853,7 +875,7 @@ def test_text_transform_block_drops_column_label(tmp_path):
     """여러 줄 블록에는 `detail_desc:` 라벨을 붙이지 않는다 — 헤딩이 이미 문맥을 담는다."""
     mapper = _mapper(_write_row_merge_cfg(tmp_path), tmp_path)
     element = mapper.to_parse_format(
-        {"data": [{"sheet_name": "Sheet", "data_rows": _row_merge_rows()}]}, "stock_insight"
+        {"data": [{"sheet_name": "Sheet", "data_rows": _row_merge_rows()}]}, "chartview_sss"
     )["elements"][0]
 
     assert element["content"].startswith("jong_name: 테슬라\n- a: 값")
@@ -904,7 +926,7 @@ def test_render_field_text_routes_structural_html_to_renderer():
     # sample_files/monimo/monimo_cs_slf_sample.json faq_list[3](LIFE-CS-03) question
     ("모니모 앱에서 OTP  재발급<BR>신청 &amp; 해지는 어떻게 하나요?",
      "모니모 앱에서 OTP 재발급 신청 & 해지는 어떻게 하나요?"),
-    # sample_files/monimo/monimo_stock_insight_sample.txt 18행(리게티 컴퓨팅) 5번째 칸의 뒷부분
+    # sample_files/monimo/monimo_chartview_sss_sample.txt 18행(리게티 컴퓨팅) 5번째 칸의 뒷부분
     ("MACD 값은 -0.06으로 Signal선(0.3)을 하향 돌파한 이후 음의 영역에서 확대되는 흐름입니다."
      "<BR><BR>볼린저 밴드 기준 현재 주가는 중심선(17.15) 아래에서 거래",
      "MACD 값은 -0.06으로 Signal선(0.3)을 하향 돌파한 이후 음의 영역에서 확대되는 흐름입니다."
@@ -1158,11 +1180,11 @@ def test_list_instead_of_mapping_rejected_at_startup(tmp_path, bad_spec):
 def test_selector_on_llm_generated_field_rejected_at_startup(key):
     """require·keep·filter 는 LLM 호출보다 먼저 돈다 — LLM 생성 필드에 걸면 전 레코드가 사라진다.
 
-    입력은 실물 설정 genon/sites/monimo/resource/custom_field_shopping_hpp.yaml 에
+    입력은 실물 설정 genon/sites/monimo/resource/custom_field_shop_hpp.yaml 에
     llm 블록(out: CARD_TYPE_C)을 더하고 그 필드를 해당 키에만 건 것이다.
     """
     path = (Path(__file__).resolve().parents[4]
-            / "genon/sites/monimo/resource/custom_field_shopping_hpp.yaml")
+            / "genon/sites/monimo/resource/custom_field_shop_hpp.yaml")
     cfg = yaml.safe_load(path.read_text(encoding="utf-8"))
     cfg.pop("doc_type", None)
     cfg["llm"] = [{
@@ -1177,14 +1199,14 @@ def test_selector_on_llm_generated_field_rejected_at_startup(key):
         cfg["filter"] = [{"field": "CARD_TYPE_C", "in": ["KID"]}]
     out, extractor = config_v2.normalize(cfg)
     with pytest.raises(ValueError, match=r"llm 이 만드는 필드 있음: \['CARD_TYPE_C'\]"):
-        validate_custom_field_config(out, label="shopping_hpp", extractor=extractor)
+        validate_custom_field_config(out, label="shop_hpp", extractor=extractor)
 
 
 @pytest.mark.unit
 def test_unproducible_text_field_warns_but_loads(tmp_path, caplog):
     """text_fields 가 만들 수 없는 필드를 가리키면 경고한다(실패는 아니다).
 
-    출고 custom_field_monimo_event.yaml 이 현재 이 상태라 hard error 로 두면 기동이 막힌다.
+    출고 custom_field_event_ifp.yaml 이 현재 이 상태라 hard error 로 두면 기동이 막힌다.
     """
     _write_mapper_cfg(tmp_path, """
         schema: v2

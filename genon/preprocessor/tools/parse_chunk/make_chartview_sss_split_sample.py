@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""monimo_stock_insight_split_sample.txt 재생성 — 2026-10-01 현장 캡처(split_sample.txt) 재현.
+"""monimo_chartview_sss_split_sample.txt 재생성 — 2026-10-01 현장 캡처(split_sample.txt) 재현.
 
 현장 원천 `SSS_S_FDA_GADACTBSSS001_GADACTBSSS001_20260915_00002.txt` 의 앞 36행을 캡처에서
 옮겼다. 종목·종목코드·등록번호·게시물 라인번호·뉴스일자·기타 코드와 **행 순서**는 캡처와
@@ -19,19 +19,19 @@
    조각이 두 번 이어붙어 테슬라 JSON 이 깨진다. 대조군으로 4637 의 3행을 kosc 종목코드 하나만
    바꿔 한 번 더 넣었다. 일부 컬럼만 같은 행은 제거 대상이 아니므로 유지되어야 한다.
 
-기존 종목 4건 샘플(make_stock_insight_sample.py)은 HTML·평문 판별을 고정하므로 따로 둔다.
+기존 종목 4건 샘플(make_chartview_sss_sample.py)은 HTML·평문 판별을 고정하므로 따로 둔다.
 
-실행:  genon/preprocessor/.venv/bin/python tools/parse_chunk/make_stock_insight_split_sample.py
+실행:  genon/preprocessor/.venv/bin/python tools/parse_chunk/make_chartview_sss_split_sample.py
 """
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-from make_stock_insight_sample import _KEY_RE, BR, SEPARATOR
+from make_chartview_sss_sample import _KEY_RE, BR, SEPARATOR
 
 OUT = (Path(__file__).resolve().parents[2] / "sample_files" / "monimo"
-       / "monimo_stock_insight_split_sample.txt")
+       / "monimo_chartview_sss_split_sample.txt")
 
 NEWS_DATE = "20260821"
 
@@ -176,7 +176,7 @@ LAYOUT = [
 def split_pieces(text: str, count: int) -> list[str]:
     """count 조각으로 균등 절단하되, 다음 경계 전에 키가 있으면 키 이름 한가운데에서 자른다.
 
-    make_stock_insight_sample.split_at_key_names 는 키가 조각 수보다 적으면 같은 키에서 두 번
+    make_chartview_sss_sample.split_at_key_names 는 키가 조각 수보다 적으면 같은 키에서 두 번
     잘라 조각이 어긋난다. 이 샘플의 문서는 키가 적어 경계를 넘는 키는 쓰지 않는다.
     """
     step = len(text) // count

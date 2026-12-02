@@ -870,6 +870,7 @@ class CustomFieldsEnricher(BaseEnricher):
             parsed if not self._output_fields
             else {key: parsed.get(key) for key in self._output_fields}
         )
+        llm_values = normalized   # default 를 채우기 전 값. 아래 경고는 LLM 이 낸 값과만 비교한다
         # 기본값은 LLM 이 못 뽑은 자리만 채운다(값이 있으면 손대지 않는다). 뒤이어 front
         # matter 와 constants 가 덮으므로 우선순위는 default < LLM < front matter < const 다
         # — 다른 kind 가 공유하는 `default → const` 계약과 같은 순서다.
@@ -884,8 +885,8 @@ class CustomFieldsEnricher(BaseEnricher):
             overridden = sorted(
                 key for key, value in structured_fields.items()
                 if key in normalized
-                and normalized.get(key) not in (None, "")
-                and value != normalized.get(key)
+                and llm_values.get(key) not in (None, "")
+                and value != llm_values.get(key)
             )
             if overridden:
                 _log.warning(
@@ -1216,7 +1217,7 @@ class CustomFieldsEnricher(BaseEnricher):
         함께 버려진다. 그래서 부분 성공은 경고만 남기고 성공분으로
         진행하고, 전량 실패일 때만 첫 예외를 돌려준다. 다만 요청 deadline 소진과 취소는
         부분 성공이어도 그대로 올린다 — 남은 작업을 계속할 근거가 사라진 것이기 때문이다.
-        LLM 호출 실패 중단 모드(parse 설정 `defaults.llm_call_failure: fail` 또는 요청 strict)에서도
+        LLM 호출 실패 중단 모드(parse 설정 `validation.checks.llm_call_failure: fail` 또는 요청 strict)에서도
         부분 성공과 관계없이 첫 호출 실패를 돌려준다.
         """
         if not batches:

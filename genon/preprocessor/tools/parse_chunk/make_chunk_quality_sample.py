@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""이상 청크 판정(chunking.validation) 문서 샘플 3종 재생성.
+"""이상 청크 판정(최상단 validation) 문서 샘플 3종 재생성.
 
 판정 샘플(tests/fixtures/chunk_quality/cases.yaml)의 일부를 실제 문서로 만들어, 파싱·청킹을
 거친 뒤에도 판정이 같은지 확인하는 원천이다. 대조군이 핵심이다 — 불량 섹션이 빠지는 것보다
@@ -16,7 +16,7 @@ custom_fields 경로(모니모 사이트 설정의 doc_type)를 타는 샘플 2�
 불량 레코드·쪽을 덧붙인다. 기본 기준에서 빠져야 할 것과 경계 바로 아래라 남아야 할 대조군을
 함께 둔다.
 
-  monimo/monimo_faq_quality_sample.json        doc_type=faq. 행 청크(json_mapping)
+  monimo/monimo_faq_quality_sample.json        doc_type=faq_ifp. 행 청크(json_mapping)
   monimo/monimo_product_ssf_quality_sample.md  doc_type=product_ssf. 문서형 청크(llm)
 
 E03(빈 `<div>` 반복)은 마크다운 백엔드가 파싱 단계에서 버려 청크까지 오지 않는다. 판정은
@@ -201,7 +201,7 @@ def faq_quality_sample() -> dict:
                         "app_route": "더보기>고객센터>카드", "description": answer,
                         "url": f"/fcm/common/faq/ca01/{record_id}.json", "corp_code": "HPP",
                         "logo": "HPP"})
-    return {"_note": "doc_type=faq 청크 검증 샘플(생성). monimo_faq_json_sample.json 에 불량·대조군 "
+    return {"_note": "doc_type=faq_ifp 청크 검증 샘플(생성). monimo_faq_json_sample.json 에 불량·대조군 "
                      "레코드를 덧붙였다. ca01_90~92 는 기본 기준에서 빠지고 나머지는 남는다.",
             "faqMenuList": records}
 

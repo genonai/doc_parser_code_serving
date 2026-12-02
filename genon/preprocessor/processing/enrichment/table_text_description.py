@@ -439,7 +439,7 @@ def skip_table_stage(
     """표 설명의 런타임 실패 처리. 중단 모드가 아니면 문서를 막지 않는다.
 
     표 설명은 검색 품질을 올리는 부가 기능이고 본문 적재의 전제가 아니므로, 기본(parse 설정
-    `defaults.llm_call_failure: warn`, 요청 lenient)에서는 경고만 남기고 계속한다.
+    `validation.checks.llm_call_failure: report`, 요청 lenient)에서는 경고만 남기고 계속한다.
 
     중단 모드(설정 fail 또는 요청 error_policy=strict)에서 LLM 호출 실패면 표 설명도 다른 LLM
     호출과 같이 처리기의 단계 오류 처리(`handle_error`, stage=table_description)로 넘겨 중단한다.

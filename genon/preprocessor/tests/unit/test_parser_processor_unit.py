@@ -538,7 +538,7 @@ def _pictures_fail(dp, calls):
     ("image_description", _pictures_fail, "PARSE_S101", [2]),    # 첫 그림(재시도 1회)만, 둘째는 안 부름
 ])
 def test_llm_call_failure_fail_aborts_parse_with_stage_and_reason(dp, stage, run, reason_code, calls):
-    """설정 defaults.llm_call_failure: fail 이면 LLM 호출 실패에서 단계·사유 코드를 실어 parse 를 중단한다."""
+    """설정 validation.checks.llm_call_failure: fail 이면 LLM 호출 실패에서 단계·사유 코드를 실어 parse 를 중단한다."""
     from docling.utils.llm_cache import reset_context, resolve_context, set_context
     from processing.core import parser as pp
     from genon.preprocessor.processing.enrichment.llm_response import with_llm_call_failure
@@ -559,7 +559,7 @@ def test_llm_call_failure_fail_aborts_parse_with_stage_and_reason(dp, stage, run
 
     error = exc_info.value
     assert (error.stage, error.reason_code, seen) == (stage, reason_code, calls)
-    assert error.error_msg.startswith(f"enrichment {stage} LLM 호출 실패로 parse 중단(defaults.llm_call_failure=fail)")
+    assert error.error_msg.startswith(f"enrichment {stage} LLM 호출 실패로 parse 중단(validation.checks.llm_call_failure=fail)")
 
 
 @pytest.mark.unit
@@ -599,6 +599,16 @@ def test_normalize_output_format(raw, expected):
 ])
 def test_normalize_table_format(raw, expected):
     assert DocumentProcessor._normalize_table_format(raw) == expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("raw,expected", [
+    ("off", "off"), (False, "off"),                                 # 따옴표 없는 off 는 YAML 이 false 로 읽음
+    ("always", "always"), ("AUTO", "auto"),
+    (True, "auto"), ("none", "auto"),                               # 미지원 값은 auto 폴백
+])
+def test_normalize_flatten_mode(raw, expected):
+    assert DocumentProcessor._normalize_flatten_mode(raw) == expected
 
 
 # ─── _export_table_content ───────────────────────────────────────────────────
@@ -835,6 +845,22 @@ def test_detect_unsupported_file_nasca_drm(tmp_path, bom):
 
 
 @pytest.mark.unit
+def test_detect_unsupported_file_truncated_zip(tmp_path):
+    """#850: 끝이 잘려 zip 목록이 없는 xlsx 는 손상 파일로 판정한다(정상 xlsx 는 통과)."""
+    import openpyxl
+    from genon.preprocessor.processing.common.file_probe import detect_unsupported_file
+
+    ok = tmp_path / "ok.xlsx"
+    wb = openpyxl.Workbook()
+    wb.active["A1"] = "메뉴"
+    wb.save(ok)
+    cut = tmp_path / "cut.xlsx"
+    cut.write_bytes(ok.read_bytes()[:1000])
+    assert (detect_unsupported_file(str(ok)), detect_unsupported_file(str(cut))) == (
+        None, "손상된 파일(zip 구조 손상)")
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("ext,content,expected", [
     (".pdf", b"<html><body>page</body></html>", "텍스트"),
     (".docx", b"%PDF-1.4 body", "PDF"),
@@ -861,6 +887,28 @@ def test_detect_extension_mismatch(tmp_path, ext, content, expected):
     f = tmp_path / f"doc{ext}"
     f.write_bytes(content)
     assert detect_extension_mismatch(str(f), ext) == expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("mode", ["report", "fail"])
+def test_extension_mismatch_mode(dp, tmp_path, caplog, mode):
+    """validation.checks.extension_mismatch — report 는 경고 후 계속, fail 은 PARSE_D014 로 중단한다."""
+    import logging
+
+    dp._extension_mismatch = mode
+    dp._config_label = None
+    dp._intel._normalize_runtime_kwargs = lambda kwargs: kwargs
+    dp._intel._request_enrichers = lambda kwargs: None
+    f = tmp_path / "doc.pdf"
+    f.write_bytes(b"<html><body>page</body></html>")
+    with caplog.at_level(logging.WARNING):
+        if mode == "fail":
+            with pytest.raises(GenosServiceException) as exc_info:
+                dp._start_job(None, str(f))
+            assert exc_info.value.reason_code == "PARSE_D014"
+            return
+        dp._finish_job(dp._start_job(None, str(f)))
+    assert "doc.pdf 확장자(.pdf)와 실제 형식(텍스트) 불일치, 처리 계속" in caplog.text
 
 
 # ─── IntelligentDocumentProcessor._build_ocr_options (yaml → ocr_options) ────

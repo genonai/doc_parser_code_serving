@@ -179,7 +179,7 @@ def test_short_body_merges_into_table_chunk():
 
 
 # --- 실제 검증 판정(chunk_quality)과 함께 쓸 때 ---
-_DROP = cq.rejects_doc_chunk(cq.Config(action="drop"))
+_DROP = cq.rejects_doc_chunk(cq.Config(checks=dict.fromkeys(cq.BASIC_REASONS, "drop")))
 
 
 def _force(**kwargs):

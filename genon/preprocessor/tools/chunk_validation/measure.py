@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""이상 청크 판정(chunking.validation) 실측 보고서.
+"""이상 청크 판정(최상단 validation) 실측 보고서.
 
 저장소에 남아 있는 실제 청킹 결과(*.chunks.json)에 판정기를 돌려, 정상 청크에서 지표가
 어디까지 올라가는지와 임계값 후보별 제외 건수를 보고한다. 기준을 정하거나 바꿀 때 근거로
@@ -105,7 +105,8 @@ def _fmt(value) -> str:
 
 
 def report(roots: list, sample_size: int = 50) -> str:
-    cfg = cq.Config()
+    # 측정용 설정: 기본 검사 5개를 report 로 켜고 기준값은 모듈 기본값(cases.yaml 과 같은 해석)
+    cfg = cq.Config(checks=dict.fromkeys(cq.BASIC_REASONS, "report"))
     files, total, chunks = load_chunks(roots)
     lines = [
         "# 이상 청크 판정 실측 보고서", "",
@@ -122,7 +123,8 @@ def report(roots: list, sample_size: int = 50) -> str:
         prefix = case.get("prefix", "")
         verdict = cq.judge(prefix + build_text(case["text"]), kind=case.get("kind", "docling"),
                            code_like=case.get("code_like", False), prefix_len=len(prefix),
-                           cfg=replace(cfg, **case.get("config", {})))
+                           cfg=replace(cfg, checks={**cfg.checks,
+                                                    **case.get("config", {}).get("checks", {})}))
         got = verdict.reason if verdict else "keep"
         if got != case["expect"]:
             mismatched.append(f"{case['id']}(기대 {case['expect']}, 실제 {got})")
@@ -159,7 +161,7 @@ def report(roots: list, sample_size: int = 50) -> str:
     for key, candidates in (("min_chars", (1, 2, 3, 4, 5, 8, 10)),
                             ("repeat_min_count", (5, 6, 8, 10, 15))):
         for value in candidates:
-            alt = cq.Config(**{key: value})
+            alt = replace(cfg, **{key: value})
             count = sum(1 for c in chunks if cq.judge(
                 c["text"], kind=c["kind"], prefix_len=c["prefix_len"], cfg=alt) is not None)
             lines.append(f"| {key}={value}{' (채택)' if getattr(cfg, key) == value else ''} | {count} |")

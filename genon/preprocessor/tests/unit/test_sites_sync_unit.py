@@ -1,7 +1,7 @@
 """사이트 완성본(genon/sites/<site>/)의 표준 사본이 표준과 같은지 지킨다.
 완성본은 두 자리다 — `resource/`(표준 resource/ 의 사본 + owned)와 `activities/<slug>/`(표준 액티비티 폴더의
 설정 파일 사본 + owned, 코드는 없음). 사본은 build-script/sync-sites.sh 가 맞추며, 사이트가 소유하는 파일은
-manifest.yaml 의 owned(사이트 루트 기준 경로)에 적는다.
+manifest.yaml 의 owned(사이트 루트 기준 경로)에, 사이트에 두지 않는 표준 파일은 excluded 에 적는다.
 예전 resource_dev 는 사본이 조용히 어긋나도 아무도 몰랐다 — 이 검사가 그 틈을 막는다.
 """
 from pathlib import Path
@@ -33,10 +33,12 @@ def _standard_for(rel: str) -> Path | None:
 @pytest.mark.parametrize("site", sorted(p.parent.name for p in SITES.glob("*/manifest.yaml")))
 def test_site_copies_match_standard(site):
     """owned 가 아닌 파일은 표준과 한 바이트도 다르지 않고, 표준에 없는 파일은 owned 여야 한다.
+    excluded 파일은 표준 목록에서 빼므로 사이트에 있으면 소유 표시 없는 파일로 걸린다.
     사이트 액티비티 폴더에는 코드(processor.py·__init__.py)가 없어야 하고, 표준에 없는 slug 폴더도 안 된다.
     저장소의 모든 slug 가 사이트에 있어야 한다 — 사이트 배포는 저장소 폴더로 떨어지지 않는다(#561)."""
     site_root = SITES / site
-    owned = set((yaml.safe_load((site_root / "manifest.yaml").read_text(encoding="utf-8")) or {}).get("owned") or [])
+    manifest = yaml.safe_load((site_root / "manifest.yaml").read_text(encoding="utf-8")) or {}
+    owned, excluded = set(manifest.get("owned") or []), set(manifest.get("excluded") or [])
     folders = ["resource", *sorted(f"activities/{p.name}" for p in (site_root / "activities").glob("*") if p.is_dir())]
     standard_slugs = {p.parent.name for p in (PREPROCESSOR_DIR / "activities").glob("*/processor.py")
                       if not p.parent.name.startswith("_")}
@@ -48,7 +50,8 @@ def test_site_copies_match_standard(site):
             problems[rel] = "표준에 없는 액티비티 폴더"
             continue
         skip = CODE if rel != "resource" else frozenset()
-        std, present = _files(standard, skip), _files(site_root / rel)
+        std = _files(standard, skip) - {n[len(rel) + 1:] for n in excluded if n.startswith(rel + "/")}
+        present = _files(site_root / rel)
         own = {n[len(rel) + 1:] for n in owned if n.startswith(rel + "/")}
         stale = sorted(n for n in std - own
                        if n not in present or (site_root / rel / n).read_bytes() != (standard / n).read_bytes())

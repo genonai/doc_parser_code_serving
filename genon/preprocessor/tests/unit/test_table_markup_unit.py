@@ -38,3 +38,21 @@ def test_find_errors(html, expected):
 def test_find_errors_reads_markdown_html_blocks_only(text, expected):
     """#777: 마크다운은 docling 처럼 marko 로 읽어 HTML 블록만 본다. 코드 안의 태그는 표가 아니다."""
     assert dict(find_errors(text, markdown=True)[0]) == expected
+
+
+def test_check_report_warns_once_per_document(caplog):
+    """broken_table=report 는 멈추지 않고 문서(요청)당 한 번만 경고한다. 다음 요청은 다시 경고한다."""
+    import logging
+
+    from genon.preprocessor.processing.common import table_markup
+
+    broken = "<table><tr><td>a<td>b</td></tr></table>"
+    with caplog.at_level(logging.WARNING):
+        for _ in range(2):
+            token = table_markup.enable("report")
+            try:
+                table_markup.check(broken, "a.html")
+                table_markup.check(broken, "레코드 HTML 필드")
+            finally:
+                table_markup.reset(token)
+    assert [r.getMessage().split(" 표 HTML")[0] for r in caplog.records] == ["a.html", "a.html"]

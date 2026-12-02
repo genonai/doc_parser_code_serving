@@ -120,14 +120,14 @@ def judge(http_status: int | None, body: dict | None) -> str:
 
 | 상황 | 응답 | 호출부 조치 |
 |---|---|---|
-| 일부 청크가 품질 검증에 걸림 | `chunk_validation.count`·`reasons`·`items` | 모니모 설정(`action: drop`)은 걸린 청크를 `data` 에서 빼고 돌려줍니다. 제외 건수를 적재 이력에 남깁니다 |
+| 일부 청크가 품질 검증에 걸림 | `chunk_validation.count`·`reasons`·`items` | 모니모 설정(기본 검사 `drop`)은 menu_ifp·term_ifp·faq_ifp 등에서 걸린 청크를 `data` 에서 빼고 돌려줍니다. 판정 건수를 적재 이력에 남깁니다 |
 | 파서가 넘긴 메타가 청크에 실리지 않음 | `chunk_validation.missing_fields` | 청크는 그대로 적재됩니다. 반복되면 전처리 운영자에게 알립니다 |
-| 청크가 글자 수 상한을 넘음 | `chunk_validation.max_length` | 청크는 그대로 적재됩니다. 모니모 설정은 상한(`max_chars`)을 넣지 않아 현재는 나오지 않습니다 |
+| 청크가 글자 수 상한을 넘음 | `chunk_validation.max_length` | 청크는 그대로 적재됩니다. 모니모 설정은 이 검사(`max_chars`)를 켜지 않아 현재는 나오지 않습니다 |
 | LLM 응답이 비었거나 내용이 형식에 맞지 않음(JSON 깨짐 등) | 성공 응답이며, 값이나 설명이 비거나 일부만 남을 수 있습니다. **응답에 따로 표시되지 않고** 로그에만 남습니다 | 적재에 꼭 필요한 필드는 호출부에서 값이 있는지 검사합니다. LLM 호출 자체의 실패는 실패 응답으로 옵니다(바로 아래) |
 
 ### LLM 호출 실패는 실패 응답입니다
 
-모니모 parse 설정은 `defaults.llm_call_failure: fail` 입니다. parse 단계의 LLM·VLM 호출(문서 요약, 그림·PPT 페이지 설명,
+모니모 parse 설정은 `validation.checks.llm_call_failure: fail` 입니다. parse 단계의 LLM·VLM 호출(문서 요약, 그림·PPT 페이지 설명,
 표 설명, custom_fields LLM 추출, `rows`·`records`·`sections` 문서유형의 LLM 생성 필드, 민감정보 분류)이 실패하면 첫 실패에서
 문서 처리를 멈추고 `stage`·`error_kind`·`reason_code` 를 실은 실패 응답을 돌려줍니다. 요청 `params` 의 `error_policy` 로
 이 동작을 끌 수 없습니다.
@@ -144,7 +144,7 @@ def judge(http_status: int | None, body: dict | None) -> str:
 
 ```json
 {"code": 0, "errMsg": "success", "data": [ ... ],
- "chunk_validation": {"action": "drop", "count": 3, "reasons": {"min_chars": 2, "repetition": 1},
+ "chunk_validation": {"drop_scope": "chunk", "count": 3, "reasons": {"min_chars": 2, "repetition": 1},
   "items": [{"index": 7, "page": 4, "reason": "min_chars",
              "message": "본문이 지나치게 짧음(글자·숫자 1자, 최소 4자)", "preview": "1."}]}}
 ```
@@ -153,9 +153,10 @@ def judge(http_status: int | None, body: dict | None) -> str:
 [chunking_processor.md 의 응답 요약](chunking_processor.md#응답-요약)에 있습니다. 모든 청크가 걸리면 성공이 아니라
 실패 응답(`CHUNK_D002`, `stage: chunk_validation`)입니다.
 
-`action` 은 그 문서 유형에 적용된 설정값입니다. 모니모는 menu·term·faq 등이 `drop`, 상품설명서 3종·monimo_news 가
-`fail` 입니다. `fail` 인데 성공 응답에 요약이 붙었다면 기록만 하는 검사(`foreign_script`)로만 걸린 경우이며,
-그 청크는 `data` 에 남아 있습니다. 걸린 청크가 실제로 빠졌는지는 `action` 이 아니라 `data` 의 청크 수로 판단합니다.
+`drop_scope` 는 그 문서 유형에 적용된 drop 범위 설정입니다(예전 `action` 필드를 대신합니다). 모니모는 menu_ifp·term_ifp·faq_ifp 등이
+`chunk`(걸린 청크만 뺌), 상품설명서 3종·news_ifp 가 `document`(걸리면 문서 실패 `CHUNK_D003`)입니다. `document` 인데
+성공 응답에 요약이 붙었다면 기록만 하는 검사(`foreign_script`)로만 걸린 경우이며, 그 청크는 `data` 에 남아 있습니다.
+`count` 는 판정 건수이며 제외한 청크 수가 아닙니다. 걸린 청크가 실제로 빠졌는지는 `data` 의 청크 수로 판단합니다.
 
 ## 5. 시간 제한과 연결 끊김
 
@@ -177,7 +178,7 @@ def judge(http_status: int | None, body: dict | None) -> str:
 - 파서 응답의 형태는 문서유형에 따라 두 가지입니다.
   - 문서 경로(product_slf, product_ssf 등): 모니모 설정 `format: docling` 에 따라 본문이 `data.document` 에 실립니다.
     이때 `data.elements` 는 정상 문서에서도 빈 목록이므로 **`elements` 가 비었다는 이유로 문서를 거르지 않습니다.**
-  - 행·레코드 경로(menu, term, faq, cs_* 등): `format` 설정과 관계없이 `data.elements` 로 응답하며 `data.document` 는 없습니다.
+  - 행·레코드 경로(menu_ifp, term_ifp, faq_ifp, cs_* 등): `format` 설정과 관계없이 `data.elements` 로 응답하며 `data.document` 는 없습니다.
     필수값을 채우지 못한 레코드는 건너뛰므로 파서가 성공하고도 `elements` 가 빈 목록일 수 있습니다. 이 응답을 청커에 넘기면
     `CHUNK_D001` 로 실패하므로, `document` 가 없고 `elements` 가 빈 응답은 적재할 본문이 없는 것으로 보고 원천 제공 측에 확인합니다.
 - 인라인 `document` 를 넘기면 `file_path` 는 원본 식별·메타데이터 용도입니다. 인라인 입력이 없고 `file_path` 가 `.json` 으로
@@ -207,23 +208,23 @@ chunk_request = {"file_path": original_path,
 
 | 문서유형(`doc_type`) | 입력 형태 | 나올 수 있는 코드 |
 |---|---|---|
-| menu, term | 엑셀 행 | `PARSE_D001` 필수 열 부재(시트를 지정하지 않아 모든 시트를 읽으므로 필수 열이 없는 시트가 하나라도 있으면 발생), `PARSE_D004` 열 이름 중복. 설정에 `source.sheets` 를 적으면 `PARSE_D013` 지정 시트 없음도 나옵니다 |
-| faq, cs_slf, monimo_event, music_ai | JSON 레코드(배열 위치 지정) | `PARSE_D010` JSON 문법 손상, `PARSE_D002` 지정한 레코드 배열 부재 |
-| shopping_hpp | 줄 단위 JSON 레코드(한 줄에 상품 하나) | `PARSE_D010` 비어 있지 않은 줄 중 하나라도 JSON 문법 손상 |
+| menu_ifp, term_ifp | 엑셀 행 | `PARSE_D001` 필수 열 부재(시트를 지정하지 않아 모든 시트를 읽으므로 필수 열이 없는 시트가 하나라도 있으면 발생), `PARSE_D004` 열 이름 중복. 설정에 `source.sheets` 를 적으면 `PARSE_D013` 지정 시트 없음도 나옵니다 |
+| faq_ifp, cs_slf, event_ifp, music_ifp | JSON 레코드(배열 위치 지정) | `PARSE_D010` JSON 문법 손상, `PARSE_D002` 지정한 레코드 배열 부재 |
+| shop_hpp | 줄 단위 JSON 레코드(한 줄에 상품 하나) | `PARSE_D010` 비어 있지 않은 줄 중 하나라도 JSON 문법 손상 |
 | cs_hpp, cs_sss | JSON 레코드(배열 위치 자동 선택) | `PARSE_D010`, `PARSE_D002`, `PARSE_P005` 레코드 배열 후보를 구별할 수 없음 |
-| cs_ssf, stock_insight | 구분자로 나뉜 레코드 | `PARSE_D011` 비어 있지 않은 원천에서 지정 구분자로 레코드를 얻지 못함 |
+| cs_ssf, chartview_sss | 구분자로 나뉜 레코드 | `PARSE_D011` 비어 있지 않은 원천에서 지정 구분자로 레코드를 얻지 못함 |
 | product_hpp | 중첩 JSON 섹션 | `PARSE_D010`, `PARSE_D003` 필수 공통 필드 공백 |
-| product_slf, product_ssf | 마크다운 | `PARSE_D012` 섹션 지정 후 본문 없음 |
-| monimo_news | 본문 추출용 JSON | `PARSE_D010`. JSON 문법은 정상이고 지정한 본문 키만 없으면 경고 후 진행합니다 |
+| product_slf, product_ssf | 마크다운 | `PARSE_D012` 섹션 지정 후 본문 없음, `PARSE_D016` 헤딩 뒤 `context_path` yaml 블록 손상·값 형식 오류, `PARSE_P006` 원천 헤딩과 docling 헤딩 대조 실패 |
+| news_ifp | 본문 추출용 JSON | `PARSE_D010`. JSON 문법은 정상이고 지정한 본문 키만 없으면 경고 후 진행합니다 |
 | 모든 문서유형 | — | `PARSE_D009` 빈 파일·지원하지 않는 형식·손상·암호화 파일, `PARSE_D014` 확장자와 실제 파일 형식 불일치, `PARSE_D015` 표 HTML 구조 손상, `PARSE_P002` 등록되지 않은 doc_type |
 
-- 등록되지 않은 `doc_type` 은 모니모 설정(`unknown_doc_type: fail`)에서 실패합니다. 오타를 먼저 확인합니다.
+- 등록되지 않은 `doc_type` 은 모니모 설정(`validation.checks.unknown_doc_type: fail`)에서 실패합니다. 오타를 먼저 확인합니다.
 - LLM 관련 사유 코드(`PARSE_P001`, `PARSE_S001`·`S101`·`S102`·`S201`)는 모든 문서유형에서 나올 수 있습니다. 모니모 설정
-  `defaults.llm_call_failure: fail` 이 parse 단계의 LLM 호출 실패를 실패 응답으로 돌려주기 때문입니다([4장](#4-성공이지만-확인이-필요한-경우)).
+  `validation.checks.llm_call_failure: fail` 이 parse 단계의 LLM 호출 실패를 실패 응답으로 돌려주기 때문입니다([4장](#4-성공이지만-확인이-필요한-경우)).
 - 시스템 코드는 문서유형과 관계없이 나올 수 있습니다. `PARSE_S002`(변환 도구 누락), `PARSE_S003`·`CHUNK_S003`(파일 없음·권한),
   `PARSE_S103`·`CHUNK_S103`(파일 입출력 일시 장애), `COMMON_S102`(요청 시간 초과)입니다.
 - 청크 검증 실패(`CHUNK_D002` 모든 청크 불량, `CHUNK_P005` 판정 중 오류)는 품질 검증을 거치는 청크에 적용됩니다.
-  `CHUNK_P001` 은 행 기반 파서 산출물(menu·term·faq 등 레코드형)의 메타데이터 타입 검증 실패입니다.
+  `CHUNK_P001` 은 행 기반 파서 산출물(menu_ifp·term_ifp·faq_ifp 등 레코드형)의 메타데이터 타입 검증 실패입니다.
 
 ## 8. 전처리 운영자에게 넘길 때 함께 전달할 것
 

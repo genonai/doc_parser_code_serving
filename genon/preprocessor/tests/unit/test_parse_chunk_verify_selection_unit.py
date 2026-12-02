@@ -130,7 +130,7 @@ def _expectations(verifier) -> dict:
 
 def test_deploy_tree_reads_the_same_expectations_as_the_site(verifier, monkeypatch, tmp_path):
     site = _expectations(verifier)                      # 저장소 기본 = 사이트 완성본
-    # monimo_news 처럼 아무 필드도 단정하지 않는 설정도 있다 — 옛 자리(resource/)를 읽으면 전부 비어 아래 비교에서 걸린다
+    # news_ifp 처럼 아무 필드도 단정하지 않는 설정도 있다 — 옛 자리(resource/)를 읽으면 전부 비어 아래 비교에서 걸린다
     assert sum(1 for required, constants, llm in site.values() if required or constants or llm) >= len(site) - 1 > 0
 
     pre = _deploy_tree(tmp_path)
@@ -146,12 +146,12 @@ def test_deploy_tree_reads_the_same_expectations_as_the_site(verifier, monkeypat
 def test_custom_field_is_read_from_the_parser_folder_not_resource(verifier, monkeypatch, tmp_path):
     """resource/ 에 같은 이름의 다른 파일이 있어도 워커가 읽는 파서 설정 폴더 쪽을 쓴다."""
     pre = _deploy_tree(tmp_path)
-    (pre / "resource" / "custom_field_faq.yaml").write_text(
+    (pre / "resource" / "custom_field_faq_ifp.yaml").write_text(
         "schema: v2\nsource:\n  kind: records\n  records_at: items\nfields:\n  X:\n    const: WRONG\n",
         encoding="utf-8")
     monkeypatch.setattr(verifier, "PREPROCESSOR_DIR", pre)
     monkeypatch.setattr(verifier, "RESOURCE_DIR", pre / "resource")
-    block = next(b for b in verifier.load_custom_field_blocks() if b["doc_type"] == "faq")
+    block = next(b for b in verifier.load_custom_field_blocks() if b["doc_type"] == "faq_ifp")
     _required, constants, _llm = verifier.expected_from_yaml(block)
     assert "X" not in constants
 
@@ -190,7 +190,7 @@ def test_resource_dir_reaches_the_runner_command(verifier, monkeypatch, tmp_path
         return _Done()
 
     monkeypatch.setattr(verifier.subprocess, "run", fake_run)
-    ok, _msg, _out = verifier.run_case("python", "faq", tmp_path / "in.xlsx", tmp_path / "out")
+    ok, _msg, _out = verifier.run_case("python", "faq_ifp", tmp_path / "in.xlsx", tmp_path / "out")
     cmd = seen["cmd"]
     assert ok and cmd[cmd.index("--config") + 1] == str(pre / "activities" / "parse" / "config.yaml")
     chunker = yaml.safe_load(Path(cmd[cmd.index("--chunker-config") + 1]).read_text(encoding="utf-8"))
@@ -217,4 +217,4 @@ def test_drill_copies_only_the_config_folders(monkeypatch, tmp_path):
     assert sorted(p.name for p in work.iterdir()) == ["activities", "resource"]
     assert sorted(p.name for p in (work / "activities").iterdir()) == ["parse"]
     assert config == work / "activities" / "parse" / "config.yaml"
-    assert (work / "activities" / "parse" / "custom_field_faq.yaml").exists()
+    assert (work / "activities" / "parse" / "custom_field_faq_ifp.yaml").exists()

@@ -188,11 +188,19 @@ def stub_parser(monkeypatch):
     return _make
 
 
+def _write_pptx_stub(path: Path) -> None:
+    """run 경로는 사전 검사(#850)가 zip 목록을 읽으므로 열 수 있는 최소 zip 을 쓴다."""
+    import zipfile
+
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+
+
 async def _run_pptx(dp, tmp_path: Path, **kwargs) -> list[str]:
     from unittest.mock import MagicMock
 
     src = tmp_path / "deck.pptx"
-    src.write_bytes(b"PK\x03\x04fake")
+    _write_pptx_stub(src)
     await dp.run(MagicMock(), str(src), **kwargs)
     return sorted(p.name for p in tmp_path.iterdir())
 
@@ -227,7 +235,7 @@ async def test_run_pdf_dir_keeps_source_dir_clean(stub_parser, tmp_path: Path):
     source_dir.mkdir()
     out_dir = tmp_path / "artifacts"
     src = source_dir / "deck.pptx"
-    src.write_bytes(b"PK\x03\x04fake")
+    _write_pptx_stub(src)
 
     await stub_parser().run(MagicMock(), str(src), keep_pdf=1, pdf_dir=str(out_dir))
 

@@ -82,6 +82,15 @@ def test_activity_config_loads_strictly_from_its_folder(repo_root, rel, monkeypa
     path = repo_root / rel
     monkeypatch.setenv("GENOS_RESOURCE_DIR", str(path.parents[2] / "resource"))
     cfg = cp.load_config(str(path), strict=True)
+    # 검증 설정(validation)과 정리 규칙(text_cleanup.rules)도 기동과 같은 함수로 해석한다(#844).
+    if path.parent.name.startswith("parse"):
+        from genon.preprocessor.processing.common.parser_config import parse_validation
+        parse_validation(cfg)
+    else:
+        from genon.preprocessor.processing.chunking import chunk_quality as cq
+        from genon.preprocessor.processing.chunking import text_norm as tn
+        cq.config_from_cfg(cfg)
+        tn.rules_from_cfg(cfg.get("chunking") or {})
     ec = EnrichmentConfig.from_raw(cfg.get("enrichment"), path.parent, parent_cfg=cfg)
     for block in ec.custom_fields_cfgs:
         if not block.get("config_file"):

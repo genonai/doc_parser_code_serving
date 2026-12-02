@@ -1,7 +1,7 @@
-# monimo_news(모니모 관심소식) custom_fields
+# 관심소식(모니모) — news_ifp custom_fields
 
 schema: v2
-doc_type: monimo_news
+doc_type: news_ifp
 source:
   kind: html
   pre:

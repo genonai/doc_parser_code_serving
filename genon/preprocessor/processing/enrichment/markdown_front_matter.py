@@ -31,6 +31,7 @@ conversion_note 7줄을 갖는데, 그대로 두면 그 7줄만으로 이루어�
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -38,6 +39,7 @@ from typing import Any
 
 import yaml
 
+from genon.preprocessor.processing.converters.md_heading_metadata import HeadingMetadataSpec
 from genon.preprocessor.processing.converters.md_sections import MarkdownSectionsSpec
 from genon.preprocessor.processing.converters.md_text_fence import MarkdownTextFenceSpec
 from genon.preprocessor.processing.common.reason_codes import CodedValueError, reason_of
@@ -58,6 +60,22 @@ _DEFAULT_MAX_BYTES = 64 * 1024
 # front matter 별칭이 담기는 내부 키. v2 표기는 `fields.<목표>.alias` 다
 # (config_v2._ALIAS_BLOCK["document"]).
 _FRONT_MATTER_MAP_KEY = "front_matter_map"
+
+# 요청 params 에서 front matter 값을 덮어쓰는 키(#830). 값은 원천 front matter 와 같은 키 이름의 dict 다.
+REQUEST_PARAM_KEY = "front_matter"
+
+# 펜스 형식 front matter(#830): 1행이 `---` 가 아니면 첫 `##` 헤딩 앞에서 처음 나오는
+# ```` ```yaml ```` / `~~~yaml` 펜스를 front matter 로 읽는다. 1행 H1 과 검색용 제목 줄 뒤에
+# 메타 블록을 두는 원천(상품생명·상품화재 캡쳐 형식)이 있다.
+_YAML_FENCE_RE = re.compile(r"^ {0,3}(?P<ticks>`{3,}|~{3,})[ \t]*yaml[ \t]*$", re.IGNORECASE)
+_FENCE_OPEN_RE = re.compile(r"^ {0,3}(?P<ticks>`{3,}|~{3,})")
+_SUBHEADING_RE = re.compile(r"^ {0,3}#{2,6}(?:[ \t]|$)")
+
+# `alias` 에 적는 예약어. 문서 첫 H1(`# 제목`)의 텍스트를 원천값으로 쓴다. 파일명을 가리키는
+# `$file`(file_source.FILE_ALIAS)과 같은 표기이며, 다른 원천키와 함께 적어 순서대로 고른다
+# (`alias: [title, $h1]` — 메타 블록에 제목이 없고 1행 H1 에만 있는 원천이 있다).
+H1_ALIAS = "$h1"
+_H1_RE = re.compile(r"^ {0,3}#[ \t]+(?P<title>.*?)(?:[ \t]+#+)?[ \t]*$")
 
 # GenOSVectorMeta/청크 조립이 소유한 이름들. 조용히 받아주면 원천 값이 버려지거나
 # 청크 구조 필드를 덮어쓴다(tabular_custom_fields.validate_target_field_names 와 같은 취지).
@@ -246,6 +264,67 @@ def _field_list(value: Any, name: str) -> tuple[str, ...]:
     return tuple(fields)
 
 
+def _fence_closes(line: str, ticks: str) -> bool:
+    text = line.strip()
+    return len(text) >= len(ticks) and set(text) == {ticks[0]}
+
+
+def _locate_block(lines: list[str]) -> tuple[int, int | None] | None:
+    """front matter 블록의 (여는 줄, 닫는 줄) 번호. 블록이 없으면 None, 닫히지 않았으면 닫는 줄이 None.
+
+    1행이 `---` 이면 그 형식만 본다. 아니면 첫 `##` 헤딩 앞의 첫 yaml 펜스를 찾는다 —
+    그 앞의 다른 언어 펜스는 통째로 건너뛰어 펜스 안의 `#` 줄을 헤딩으로 보지 않는다.
+    """
+    if lines and lines[0].strip() == "---":
+        closing = next(
+            (idx for idx, line in enumerate(lines[1:], start=1) if line.strip() in {"---", "..."}),
+            None,
+        )
+        return 0, closing
+    i = 0
+    while i < len(lines):
+        line = lines[i].rstrip("\r\n")
+        if _SUBHEADING_RE.match(line):
+            return None
+        fence = _FENCE_OPEN_RE.match(line)
+        if fence:
+            ticks = fence.group("ticks")
+            closing = next(
+                (j for j in range(i + 1, len(lines)) if _fence_closes(lines[j], ticks)), None
+            )
+            if _YAML_FENCE_RE.match(line):
+                return i, closing
+            if closing is None:
+                return None
+            i = closing + 1
+            continue
+        i += 1
+    return None
+
+
+def _first_h1(lines: list[str]) -> str | None:
+    """문서 첫 H1 의 텍스트. 1행 `---` front matter 와 코드 펜스 안의 줄은 건너뛴다. 없으면 None."""
+    i = 0
+    if lines and lines[0].strip() == "---":
+        i = next(
+            (j for j in range(1, len(lines)) if lines[j].strip() in {"---", "..."}), len(lines)
+        ) + 1
+    while i < len(lines):
+        line = lines[i].rstrip("\r\n")
+        fence = _FENCE_OPEN_RE.match(line)
+        if fence:
+            ticks = fence.group("ticks")
+            i = next(
+                (j for j in range(i + 1, len(lines)) if _fence_closes(lines[j], ticks)), len(lines)
+            ) + 1
+            continue
+        heading = _H1_RE.match(line)
+        if heading and heading.group("title").strip():
+            return heading.group("title").strip()
+        i += 1
+    return None
+
+
 @dataclass(frozen=True)
 class MarkdownFrontMatterResult:
     """front matter 1건의 분리 결과.
@@ -281,6 +360,9 @@ class MarkdownFrontMatterSpec:
 
     옛 표기 `front_matter.metadata_fields`(`{원천키: 목표(들)}`)도 계속 받아 위 모양으로
     뒤집어 흡수한다(`_legacy_metadata_field_map`).
+
+    블록 형식은 두 가지다. 1행이 `---` 이면 `---` 로 닫는 블록, 아니면 첫 `##` 헤딩 앞의 첫
+    ```` ```yaml ```` / `~~~yaml` 펜스다(`_locate_block`). 크기·YAML·mapping 검사는 두 형식에 같다.
     """
 
     doc_types: tuple[str, ...]
@@ -289,6 +371,8 @@ class MarkdownFrontMatterSpec:
     on_missing: str = "ignore"
     on_invalid: str = "ignore"
     max_bytes: int = _DEFAULT_MAX_BYTES
+    # default 를 지정한 목표필드. 원천키가 없어도 default 로 채워지므로 누락 경고를 남기지 않는다
+    defaulted_targets: frozenset[str] = frozenset()
 
     @classmethod
     def from_config(cls, config: dict) -> MarkdownFrontMatterSpec:
@@ -329,6 +413,7 @@ class MarkdownFrontMatterSpec:
             on_missing=_policy(fm_cfg.get("on_missing"), "on_missing", "ignore"),
             on_invalid=_policy(fm_cfg.get("on_invalid"), "on_invalid", "ignore"),
             max_bytes=max_bytes,
+            defaulted_targets=frozenset(config.get("defaults") or {}),
         )
 
     def matches(self, runtime_doc_type: Any) -> bool:
@@ -345,43 +430,35 @@ class MarkdownFrontMatterSpec:
             _log.warning(message)
         return MarkdownFrontMatterResult(False, {}, "", None)
 
-    def parse(self, file_path: str | Path) -> MarkdownFrontMatterResult:
-        path = Path(file_path)
+    def _request_overrides(self, overrides: Any, path: Path) -> dict[str, Any]:
+        """요청 params 의 `front_matter` 값을 정규화한다. 없으면 빈 dict."""
+        if overrides is None:
+            return {}
+        if not isinstance(overrides, dict):
+            raise CodedValueError(
+                f"{path.name} 요청 params 의 {REQUEST_PARAM_KEY} 값이 object 가 아님: "
+                f"{type(overrides).__name__}\n"
+                f'{REQUEST_PARAM_KEY} 를 {{"sales_status": "판매중"}} 처럼 원천 front matter 키 이름의 object 로 지정 필요',
+                "COMMON_P002",
+            )
         try:
-            text = path.read_text(encoding="utf-8-sig")
-        except OSError as exc:
-            if self.on_invalid == "error":
-                raise   # 파일 오류는 호출부가 성격(permanent/transient)을 나눈다(#528)
-            return self._handle(
-                self.on_invalid,
-                f"Markdown front matter 입력 읽기 실패: {path.name} ({exc})",
-                exc,
-            )
-        except UnicodeError as exc:
-            return self._handle(
-                self.on_invalid,
-                f"Markdown front matter 입력 읽기 실패: {path.name} ({exc})",
-                exc,
-            )
+            return _normalize_value(overrides)
+        except ValueError as exc:
+            raise CodedValueError(
+                f"{path.name} 요청 params 의 {REQUEST_PARAM_KEY} 값 정규화 실패: {exc}", "COMMON_P002",
+            ) from exc
 
-        lines = text.splitlines(keepends=True)
-        if not lines or lines[0].strip() != "---":
-            return self._handle(
-                self.on_missing,
-                f"Markdown front matter 없음: {path.name}",
-            )
-
-        closing = next(
-            (idx for idx, line in enumerate(lines[1:], start=1) if line.strip() in {"---", "..."}),
-            None,
-        )
+    def _read_block(
+        self, lines: list[str], start: int, closing: int | None, path: Path,
+    ) -> dict[str, Any] | MarkdownFrontMatterResult:
+        """블록의 YAML 을 읽어 정규화한 dict 를 돌려준다. 실패하면 on_invalid 처리 결과."""
         if closing is None:
             return self._handle(
                 self.on_invalid,
                 f"Markdown front matter 종료 구분자 없음: {path.name}",
             )
 
-        yaml_text = "".join(lines[1:closing])
+        yaml_text = "".join(lines[start + 1:closing])
         if len(yaml_text.encode("utf-8")) > self.max_bytes:
             return self._handle(
                 self.on_invalid,
@@ -403,13 +480,72 @@ class MarkdownFrontMatterSpec:
             )
 
         try:
-            fields = _normalize_value(parsed)
+            return _normalize_value(parsed)
         except ValueError as exc:
             return self._handle(
                 self.on_invalid,
                 f"Markdown front matter 값 정규화 실패: {path.name} ({exc})",
                 exc,
             )
+
+    def parse(self, file_path: str | Path, overrides: Any = None) -> MarkdownFrontMatterResult:
+        """front matter 를 분리한다.
+
+        ``overrides`` 는 요청 params 의 `front_matter` 값이다. 원천 front matter 위에 키 단위로
+        덮은 뒤 별칭을 고른다(겹치면 요청 값 우선). 원천에 front matter 가 없어도 요청 값만으로
+        metadata 를 만든다. 요청 값은 원천 본문이 아니므로 filtered_text·prompt_prefix 에 넣지 않는다.
+        """
+        path = Path(file_path)
+        request_fields = self._request_overrides(overrides, path)
+        try:
+            text = path.read_text(encoding="utf-8-sig")
+        except OSError as exc:
+            if self.on_invalid == "error":
+                raise   # 파일 오류는 호출부가 성격(permanent/transient)을 나눈다(#528)
+            return self._handle(
+                self.on_invalid,
+                f"Markdown front matter 입력 읽기 실패: {path.name} ({exc})",
+                exc,
+            )
+        except UnicodeError as exc:
+            return self._handle(
+                self.on_invalid,
+                f"Markdown front matter 입력 읽기 실패: {path.name} ({exc})",
+                exc,
+            )
+
+        lines = text.splitlines(keepends=True)
+        located = _locate_block(lines)
+        source: dict[str, Any] = {}
+        # `$h1` 은 메타 블록과 무관한 원천이라, 블록이 없거나 읽지 못해도 H1 로 목표필드를 채운다
+        h1 = (_first_h1(lines)
+              if any(H1_ALIAS in sources for sources in self.field_aliases.values()) else None)
+        if located is None:
+            if request_fields and self.on_missing != "error":
+                # 요청 값으로 채우므로 경고가 아니라 사용 사실만 남긴다.
+                _log.info(
+                    "%s front matter 없음: 요청 front_matter 값 사용 (키=%s)",
+                    path.name, sorted(request_fields),
+                )
+            else:
+                failed = self._handle(
+                    self.on_missing,
+                    f"Markdown front matter 없음: {path.name}",
+                )
+                if not (request_fields or h1):
+                    return failed
+        else:
+            read = self._read_block(lines, *located, path)
+            if isinstance(read, MarkdownFrontMatterResult):
+                if not (request_fields or h1):
+                    return read
+                located = None   # 읽지 못한 블록은 본문에 그대로 둔다
+            else:
+                source = read
+
+        fields = {**source, **request_fields}
+        if h1:
+            fields[H1_ALIAS] = h1
         # 목표마다 **먼저 찾은** 원천키를 쓴다(다른 kind 의 alias 와 같은 규칙).
         # 빈 배열은 값이 없는 것으로 보고 다음 원천키를 찾는다.
         selected: dict[str, Any] = {}
@@ -422,10 +558,18 @@ class MarkdownFrontMatterSpec:
                 None,
             )
             if found is None:
-                missing_selected.append(target)
+                if target not in self.defaulted_targets:
+                    missing_selected.append(target)
                 continue
-            selected[target] = _flatten_scalar_list(fields[found])
-        if missing_selected:
+            value = _flatten_scalar_list(fields[found])
+            if value in (None, "") and target in self.defaulted_targets:
+                # 빈 값은 default 로 채운다. enricher 는 default 를 먼저 채운 뒤 이 metadata 로
+                # 덮으므로 여기서 빼야 default 가 남는다. 별칭 선택은 그대로라 요청의 빈 값이
+                # 원천 값을 덮는 규칙도 유지된다.
+                continue
+            selected[target] = value
+        # 메타 블록도 요청 값도 없이 `$h1` 만 읽은 문서는 블록 부재를 on_missing 이 이미 다뤘다
+        if missing_selected and (located is not None or request_fields):
             _log.warning(
                 "Markdown front matter 별칭 원천 키 누락: file=%s 목표 필드=%s",
                 path.name,
@@ -434,27 +578,36 @@ class MarkdownFrontMatterSpec:
 
         # 승격(metadata_fields)과 제외(exclude_text_fields)는 서로 독립이다 — 승격하면서 본문에
         # 남길 수도, 승격 없이 빼기만 할 수도 있다. `"*"` 는 front matter 전체 제외를 뜻한다.
+        # 제외·프롬프트 대상은 원천 블록의 키뿐이다(요청 값은 본문에 없던 값이다).
         exclude_all = "*" in self.exclude_text_fields
         excluded_names = (
-            set(fields)
+            set(source)
             if exclude_all
-            else set(fields) & set(self.exclude_text_fields)
+            else set(source) & set(self.exclude_text_fields)
         )
-        excluded = {key: value for key, value in fields.items() if key in excluded_names}
-        remaining = {key: value for key, value in fields.items() if key not in excluded_names}
+        excluded = {key: value for key, value in source.items() if key in excluded_names}
+        remaining = {key: value for key, value in source.items() if key not in excluded_names}
 
         filtered_text = None
-        if excluded_names:
+        if excluded_names and located is not None:
+            start, closing = located
+            head = "".join(lines[:start])
             body = "".join(lines[closing + 1:])
-            # 일부만 남기는 경우 front matter 블록을 남은 키로 다시 써 준다(docling 이 이 줄들을
-            # 본문 텍스트로 읽는 기존 동작 그대로). 전부 빼면 블록 자체를 없앤다.
+            # 일부만 남기는 경우 front matter 블록을 남은 키로 같은 자리·같은 형식으로 다시 써 준다
+            # (docling 이 이 줄들을 본문 텍스트로 읽는 기존 동작 그대로). 전부 빼면 블록 자체를 없앤다.
             if remaining:
                 kept_yaml = yaml.safe_dump(
                     remaining, allow_unicode=True, sort_keys=False, default_flow_style=False
                 )
-                filtered_text = f"---\n{kept_yaml}---\n{body}"
-            else:
+                if start == 0:
+                    opener = closer = "---"
+                else:
+                    opener, closer = lines[start].rstrip("\r\n"), lines[closing].rstrip("\r\n")
+                filtered_text = f"{head}{opener}\n{kept_yaml}{closer}\n{body}"
+            elif start == 0:
                 filtered_text = body.lstrip("\r\n")
+            else:
+                filtered_text = head + body
 
         # 본문에서 뺀 front matter 를 LLM 프롬프트에는 되돌려 준다 — product_slf 의 PRODUCT_C
         # 처럼 근거가 front matter 에만 있는 추출 필드가 있어, 여기서 빼면 추출이 불가능해진다.
@@ -466,17 +619,18 @@ class MarkdownFrontMatterSpec:
             prompt_prefix = f"[Markdown front matter]\n{excluded_yaml}"
 
         _log.info(
-            "[markdown_front_matter] file=%s metadata=%s excluded_from_text=%s",
+            "[markdown_front_matter] file=%s metadata=%s excluded_from_text=%s request_keys=%s",
             path.name,
             sorted(selected),
             sorted(excluded),
+            sorted(request_fields),
         )
         return MarkdownFrontMatterResult(
             found=True,
             metadata=selected,
             prompt_prefix=prompt_prefix,
             filtered_text=filtered_text,
-            source_fields=tuple(fields),
+            source_fields=tuple(source),
         )
 
 
@@ -578,11 +732,12 @@ def build_markdown_front_matter_specs(configs: list[dict]) -> list[MarkdownFront
         # 별칭을 못 보면 승격이 통째로 사라지므로 여기서 함께 실어 준다 —
         # `resolve_format_cfg` 의 반환 계약을 바꾸면 html 블록 경로까지 영향권이라
         # 쓰는 쪽에서 자식 config 를 한 번 더 얻는 편이 좁다.
+        # default 도 자식 yaml 에 있다(누락 경고에서 default 있는 목표를 빼는 데 쓴다).
+        child_cfg = resolve_child_cfg(config)
         effective_config = dict(config)
         effective_config["markdown"] = markdown_cfg
-        effective_config[_FRONT_MATTER_MAP_KEY] = resolve_child_cfg(config).get(
-            _FRONT_MATTER_MAP_KEY
-        )
+        effective_config[_FRONT_MATTER_MAP_KEY] = child_cfg.get(_FRONT_MATTER_MAP_KEY)
+        effective_config["defaults"] = child_cfg.get("defaults")
         specs.append(MarkdownFrontMatterSpec.from_config(effective_config))
     return specs
 
@@ -630,6 +785,23 @@ def build_markdown_sections_specs(configs: list[dict]) -> list[MarkdownSectionsS
                 sections_cfg, normalize_doc_types(config.get("doc_type"))
             )
         )
+    return specs
+
+
+def build_markdown_heading_metadata_specs(configs: list[dict]) -> list[HeadingMetadataSpec]:
+    """문서 단위 custom_fields 설정들을 heading_metadata spec 으로 컴파일한다(기동 시 1회).
+
+    ``heading_metadata: false`` 또는 생략은 비활성화다. ``sections`` 와 독립이다.
+    """
+    specs = []
+    for config in configs or []:
+        markdown_cfg = resolve_markdown_cfg(config)
+        if markdown_cfg is None:
+            continue
+        block = markdown_cfg.get("heading_metadata")
+        if block is None or block is False:
+            continue
+        specs.append(HeadingMetadataSpec.from_config(block, normalize_doc_types(config.get("doc_type"))))
     return specs
 
 

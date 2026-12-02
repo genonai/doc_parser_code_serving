@@ -84,6 +84,18 @@ def parse_optional_int(value: Any, key: str = "") -> Optional[int]:
         return None
 
 
+def resolve_log_level(cfg: Any, default: int = 4) -> int:
+    """activity 설정의 로그 상세도. `common.log_level` 을 먼저 읽고, 없으면 옛 그룹 이름 `defaults.log_level` 을 읽는다.
+
+    최상위 키는 엄격히 검사하지 않으므로 옛 이름을 읽지 않으면 고객이 복제해 둔 설정의 값이 오류 없이 무시된다.
+    """
+    for group in ("common", "defaults"):
+        value = parse_optional_int(as_dict(as_dict(cfg).get(group)).get("log_level"), f"{group}.log_level")
+        if value is not None:
+            return value
+    return default
+
+
 # 모델 context 한도(입력 + 출력 토큰) 키. 첫 항목이 현재 이름이고 나머지는 하위호환 별칭이다.
 # `max_context_tokens` 는 같은 블록의 `max_context_chars`(표 앞뒤 본문 길이)와 혼동되어 이름을 바꿨다.
 MODEL_CONTEXT_TOKENS_KEYS = ("model_context_tokens", "max_context_tokens", "max_context")

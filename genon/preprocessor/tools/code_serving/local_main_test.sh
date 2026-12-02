@@ -13,7 +13,7 @@ PY="${PY:-${PREPROC_DIR}/.venv/bin/python}"
 
 # 표 경로(elements) — xlsx 행별 custom_fields 매핑
 "${PY}" "${SCRIPT_DIR}/local_main_test.py" \
-  --file genon/preprocessor/sample_files/monimo/monimo_menu_sample.xlsx --doc-type menu
+  --file genon/preprocessor/sample_files/monimo/monimo_menu_sample.xlsx --doc-type menu_ifp
 
 echo
 # docling 경로(document) — md

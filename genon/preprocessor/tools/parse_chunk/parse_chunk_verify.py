@@ -16,9 +16,9 @@ doc_type 마다 샘플을 파싱·청킹한 뒤, 그 doc_type 의 custom_field y
   - 분할 강제 케이스(FORCED_SPLIT_CASES): 기본 chunk_size 에서 나뉘지 않는 샘플을 작은
     chunk_size 로 다시 실행해, 분할 뒤에도 같은 단정이 성립하는지 본다.
   - 이상 청크 검증(chunk_quality): `--only chunk_quality` 로 고를 때만 도는 별도 케이스다. 청커
-    설정에 `chunking.validation: {enable: true, action: drop}` 을 얹어(기준값은 기본값) 불량
+    설정에 최상단 `validation.checks` 로 기본 검사 5개를 drop 으로 얹어(기준값은 기본값) 불량
     섹션·레코드가 빠지고 대조군이 남는지, 전부 불량인 문서가 CHUNK_ALL_REJECTED 로 실패하는지
-    단정한다. custom_fields 경로(faq 행 청크, product_ssf 문서형 청크) 샘플도 함께 돈다.
+    단정한다. custom_fields 경로(faq_ifp 행 청크, product_ssf 문서형 청크) 샘플도 함께 돈다.
   - 글자 수 청킹(FORCED_SPLIT_CASES 의 product_ssf 항목, FORCED_SPLIT_MODES 로 chunk_mode=character 지정):
     HEADER 줄이 없고 모든 chunk 가 chunk_size 이하인지 단정한다.
 
@@ -31,7 +31,7 @@ custom_field yaml 도 워커와 같이 파서 설정 폴더(activities/parse/)�
 
 사용:
     python parse_chunk_verify.py                 # 전체
-    python parse_chunk_verify.py --only faq menu # 일부 doc_type 만
+    python parse_chunk_verify.py --only faq_ifp menu_ifp # 일부 doc_type 만
     python parse_chunk_verify.py --keep          # 산출물 보존(기본은 임시 디렉터리)
     python parse_chunk_verify.py --only chunk_quality   # 이상 청크 검증 케이스만
     python parse_chunk_verify.py --resource-dir ../../resource   # 표준 설정으로 검증
@@ -83,80 +83,80 @@ MONIMO = SAMPLES / "monimo"
 # (doc_type, 샘플 경로, 비고). 샘플이 없으면 SKIP 으로 처리한다.
 # parse_chunk_test.sh 의 MONIMO_CASES 와 같은 목록이며, 저장소 안에 있는 샘플만 쓴다.
 CASES = [
-    ("menu",          MONIMO / "monimo_menu_sample.xlsx",              "행 1개 = 청크 1개"),
-    ("term",          MONIMO / "monimo_term_sample.xlsx",              "행 1개 = 청크 1개"),
+    ("menu_ifp",     MONIMO / "monimo_menu_sample.xlsx",              "행 1개 = 청크 1개"),
+    ("term_ifp",     MONIMO / "monimo_term_sample.xlsx",              "행 1개 = 청크 1개"),
     # 완전 중복 행과 일부 컬럼만 다른 대조군 행(#412). 생성 스크립트는
     # tools/parse_chunk/make_term_duplicate_rows_sample.py 다.
-    ("term",          MONIMO / "monimo_term_duplicate_rows_sample.xlsx", "완전 중복 행 제거"),
-    ("faq",           MONIMO / "monimo_faq_json_sample.json",          "json_mapping"),
-    ("monimo_event",  SAMPLES / "json" / "monimo_event_sample.json",   "협의용 한글 키 표기"),
-    ("monimo_event",  MONIMO / "monimo_event_real_sample.json",        "실 payload 스키마"),
-    ("monimo_event",  MONIMO / "monimo_event_table_sample.json",       "5열 표 빈 셀 보존"),
+    ("term_ifp",     MONIMO / "monimo_term_duplicate_rows_sample.xlsx", "완전 중복 행 제거"),
+    ("faq_ifp",      MONIMO / "monimo_faq_json_sample.json",          "json_mapping"),
+    ("event_ifp",    SAMPLES / "json" / "monimo_event_sample.json",   "협의용 한글 키 표기"),
+    ("event_ifp",    MONIMO / "monimo_event_real_sample.json",        "실 payload 스키마"),
+    ("event_ifp",    MONIMO / "monimo_event_table_sample.json",       "5열 표 빈 셀 보존"),
     # 제목에 영문 대문자·<BR>·엔티티가 든 생성 샘플이다(#414).
-    ("monimo_event",  MONIMO / "monimo_event_title_sample.json",       "제목 대소문자 보존"),
-    ("monimo_news",   MONIMO / "TD00008415_d_5199.html.json",          "실 파일명 → BIZ_ID"),
+    ("event_ifp",    MONIMO / "monimo_event_title_sample.json",       "제목 대소문자 보존"),
+    ("news_ifp",     MONIMO / "TD00008415_d_5199.html.json",          "실 파일명 → BIZ_ID"),
     # 캡처를 옮겨 만든 샘플이다(BOM 포함).
-    ("music_ai",      MONIMO / "monimo_music_ai_sample.json",          "playList 항목별 청크"),
+    ("music_ifp",    MONIMO / "monimo_music_sample.json",             "playList 항목별 청크"),
     # 캡처를 옮겨 만든 줄 단위 JSON(JSONL) 샘플이다. 확장자는 원본처럼 .json 이다.
     # 12건 모두 SHOP_IDS.keep 의 코드가 없어 빈 결과가 정상이다(EMPTY_RESULT_CASES).
-    ("shopping_hpp", MONIMO / "monimo_shopping_hpp_sample.json",     "keep 전부 제외 → 빈 결과"),
+    ("shop_hpp",     MONIMO / "monimo_shop_hpp_sample.json",     "keep 전부 제외 → 빈 결과"),
     # 위 샘플의 사본에서 shop_ids 4건만 바꿨다. 0·2번은 목록 안에 keep 코드가 있고, 1번은 keep 코드
     # 단일 값, 3번은 keep 에 없는 단일 값이다. 나머지 8건은 원본 그대로라 제외된다.
-    ("shopping_hpp", MONIMO / "monimo_shopping_hpp_sample_keep.json", "keep 일부 유지·할인율 계산"),
-    ("cs_slf",        MONIMO / "monimo_cs_slf_sample.json",            "json_mapping"),
+    ("shop_hpp",     MONIMO / "monimo_shop_hpp_sample_keep.json", "keep 일부 유지·할인율 계산"),
+    ("cs_slf",       MONIMO / "monimo_cs_slf_sample.json",            "json_mapping"),
     # 마지막 레코드는 제목에 영문 대문자·<BR>·엔티티가 든 생성 레코드다(#414).
-    ("cs_ssf",        MONIMO / "monimo_cs_ssf_sample.dtms",            "|@| 구분 레코드"),
+    ("cs_ssf",       MONIMO / "monimo_cs_ssf_sample.dtms",            "|@| 구분 레코드"),
     # 본문이 셀 하나짜리 레이아웃 표인 레코드(#396). 실물 형식을 따라 만든 생성 샘플이다.
-    ("cs_ssf",        MONIMO / "monimo_cs_ssf_layout_table_sample.dtms", "1셀 레이아웃 표 레코드"),
+    ("cs_ssf",       MONIMO / "monimo_cs_ssf_layout_table_sample.dtms", "1셀 레이아웃 표 레코드"),
     # 본문 안 따옴표를 "" 로 적지 않은 원천(#782). 1건째는 운영 원천 캡처를 옮긴 것이다.
-    ("cs_ssf",        MONIMO / "monimo_cs_ssf_raw_quote_sample.dtms",  "본문 따옴표 미이스케이프 레코드"),
-    ("cs_sss",        MONIMO / "monimo_cs_sss_sample.json",            "json_mapping"),
+    ("cs_ssf",       MONIMO / "monimo_cs_ssf_raw_quote_sample.dtms",  "본문 따옴표 미이스케이프 레코드"),
+    ("cs_sss",       MONIMO / "monimo_cs_sss_sample.json",            "json_mapping"),
     # cs_hpp 설정은 JSON 레코드를 받는다. 아래 html·.parsed 원천은 레코드 매핑 없이 docling HTML·md
     # 경로로만 처리되므로(cs_hpp 메타는 비어 있다) HTML 파싱·포맷 판정 회귀를 확인하는 케이스다.
     # yaml 필수·상수 단정은 CONFIG_NOT_APPLIED 로 건너뛴다.
-    ("cs_hpp",        MONIMO / "monimo_cs_hpp_sample.html",            "HTML 문서(레코드 매핑 미적용)"),
+    ("cs_hpp",       MONIMO / "monimo_cs_hpp_sample.html",            "HTML 문서(레코드 매핑 미적용)"),
     # 파일명이 점으로 시작하고 본문이 fragment 인 실 원천(#349 재현). rename 금지.
-    ("cs_hpp",        MONIMO / ".INC_235488_02_20260626103138.html",   "section 1개"),
-    ("cs_hpp",        MONIMO / ".INC_235489_01_20260626103139.html",   "section 3개"),
-    ("cs_hpp",        MONIMO / "monimo_cs_hpp_rich_table_sample.html", "rich cell 표 + colspan 안내 셀"),
+    ("cs_hpp",       MONIMO / ".INC_235488_02_20260626103138.html",   "section 1개"),
+    ("cs_hpp",       MONIMO / ".INC_235489_01_20260626103139.html",   "section 3개"),
+    ("cs_hpp",       MONIMO / "monimo_cs_hpp_rich_table_sample.html", "rich cell 표 + colspan 안내 셀"),
     # JSON 레코드 원천. UD_DTM 이 "2026-08-25 16:04:41" 문자열로 온다(#455).
-    ("cs_hpp",        MONIMO / "monimo_cs_hpp_chunksize_sample.json",  "json_mapping(UD_DTM 날짜)"),
+    ("cs_hpp",       MONIMO / "monimo_cs_hpp_chunksize_sample.json",  "json_mapping(UD_DTM 날짜)"),
     # 같은 원천의 마크다운 산출물. 확장자가 표준이 아니라(*.parsed) 라우팅이 그 사실을
     # 설정/내용으로 알아내야 한다. 위 .html 과 쌍이므로 함께 둔다.
-    ("cs_hpp",        MONIMO / ".INC_235488_02_20260626103138.html.parsed",
+    ("cs_hpp",       MONIMO / ".INC_235488_02_20260626103138.html.parsed",
                                                                       "md+HTML 혼합(*.parsed)"),
-    ("product_slf",   MONIMO / "monimo_product_slf_sample.md",         "llm + markdown front matter"),
+    ("product_slf",  MONIMO / "monimo_product_slf_sample.md",         "llm + markdown front matter"),
     # front matter 값 파이프라인(values/transform/template)용 원천. 생성 스크립트는
     # tools/parse_chunk/make_product_slf_fields_sample.py 다.
-    ("product_slf",   MONIMO / "monimo_product_slf_fields_sample.md",
+    ("product_slf",  MONIMO / "monimo_product_slf_fields_sample.md",
      "코드값·비표준 날짜·브랜드 분리 front matter"),
-    ("product_ssf",   MONIMO / "monimo_product_ssf_sample.md",         "llm + markdown front matter"),
+    ("product_ssf",  MONIMO / "monimo_product_ssf_sample.md",         "llm + markdown front matter"),
     # 병합 셀(colspan) 표 캡처를 본뜬 합성 샘플(#539). 생성 스크립트는
     # tools/parse_chunk/make_product_slf_span_table_sample.py 다.
-    ("product_slf",   MONIMO / "monimo_product_slf_span_table_sample.md", "병합 셀 표 행 분할"),
+    ("product_slf",  MONIMO / "monimo_product_slf_span_table_sample.md", "병합 셀 표 행 분할"),
     # 표 분할·병합 경계 사례(#550). 생성 스크립트는 tools/parse_chunk/make_product_table_edge_samples.py 다.
-    ("product_slf",   MONIMO / "monimo_product_slf_table_edge_sample.md", "표 경계: 긴 셀·헤더 초과"),
-    ("product_slf",   MONIMO / "monimo_product_slf_table_edge_sample_pages.md",
+    ("product_slf",  MONIMO / "monimo_product_slf_table_edge_sample.md", "표 경계: 긴 셀·헤더 초과"),
+    ("product_slf",  MONIMO / "monimo_product_slf_table_edge_sample_pages.md",
      "표 경계: 계층 헤더·쪽 경계·깊은 경로"),
-    ("product_ssf",   MONIMO / "monimo_product_ssf_table_edge_sample.md", "표 경계: HTML 표 대조군·꼬리말"),
+    ("product_ssf",  MONIMO / "monimo_product_ssf_table_edge_sample.md", "표 경계: HTML 표 대조군·꼬리말"),
     # 캡처한 실물 구조(안내 섹션 → `## 원문 전사` → `## 원문 N쪽`)를 본뜬 합성 샘플(#526).
-    ("product_slf",   MONIMO / "monimo_product_slf_sections_sample.md", "markdown.sections(목차 페이지 포함)"),
-    ("product_ssf",   MONIMO / "monimo_product_ssf_sections_sample.md", "markdown.sections"),
+    ("product_slf",  MONIMO / "monimo_product_slf_sections_sample.md", "markdown.sections(목차 페이지 포함)"),
+    ("product_ssf",  MONIMO / "monimo_product_ssf_sections_sample.md", "markdown.sections"),
     # 본문 표를 파이프 표가 아니라 HTML <table> 로 쓴 마크다운. md 백엔드가 HTML 블록을
     # HTML 백엔드로 왕복시켜 TableItem 으로 만드는 경로를 고정한다.
-    ("product_ssf",   MONIMO / "monimo_product_ssf_html_table_sample.md",
+    ("product_ssf",  MONIMO / "monimo_product_ssf_html_table_sample.md",
      "본문 표가 HTML <table>"),
-    ("product_hpp",   MONIMO / "monimo_product_hpp_wcms_sample.json",  "json_semantic(풀 캡처)"),
-    ("product_hpp",   MONIMO / "monimo_product_hpp_sample.json",       "json_semantic(최소)"),
-    ("product_hpp",   MONIMO / "monimo_product_hpp_rich_table_sample.json",
+    ("product_hpp",  MONIMO / "monimo_product_hpp_wcms_sample.json",  "json_semantic(풀 캡처)"),
+    ("product_hpp",  MONIMO / "monimo_product_hpp_sample.json",       "json_semantic(최소)"),
+    ("product_hpp",  MONIMO / "monimo_product_hpp_rich_table_sample.json",
      "rich cell 표(연회비·적립·제휴링크)"),
     # 값 파이프라인(values/transform/template)용 원천. 생성 스크립트는
     # tools/parse_chunk/make_product_hpp_fields_sample.py 다.
-    ("product_hpp",   MONIMO / "monimo_product_hpp_fields_sample.json",
+    ("product_hpp",  MONIMO / "monimo_product_hpp_fields_sample.json",
      "코드값·금액문자열·브랜드 분리 필드"),
-    ("stock_insight", MONIMO / "monimo_stock_insight_sample.txt",      "구분자 텍스트 레코드"),
-    # 2026-10-01 현장 캡처 재현. 생성 스크립트는 tools/parse_chunk/make_stock_insight_split_sample.py 다.
-    ("stock_insight", MONIMO / "monimo_stock_insight_split_sample.txt",
+    ("chartview_sss", MONIMO / "monimo_chartview_sss_sample.txt",      "구분자 텍스트 레코드"),
+    # 2026-10-01 현장 캡처 재현. 생성 스크립트는 tools/parse_chunk/make_chartview_sss_split_sample.py 다.
+    ("chartview_sss", MONIMO / "monimo_chartview_sss_split_sample.txt",
      "떨어진 행·등록번호 2개 병합"),
 ]
 
@@ -236,7 +236,7 @@ def check_product_hpp_table_format(chunks: list) -> list[str]:
     return problems
 
 
-def _check_stock_insight_keeps_source_text(chunks: list) -> list[str]:
+def _check_chartview_sss_keeps_source_text(chunks: list) -> list[str]:
     """세부내용의 영문 대소문자와 `<BR>` 문단 구분이 보존되어야 한다(#410).
 
     중복 판정 키용 변환(normalize)이 걸리면 casefold 로 RSI·MACD 가 소문자가 되고 `<BR>` 이
@@ -264,7 +264,7 @@ def _check_stock_insight_keeps_source_text(chunks: list) -> list[str]:
     return problems
 
 
-def _check_stock_insight_same_record_meta(chunks: list) -> list[str]:
+def _check_chartview_sss_same_record_meta(chunks: list) -> list[str]:
     """한 레코드(BIZ_ID)에서 나온 청크는 분할돼도 세부내용 원본·평문이 모두 같다(#419).
 
     레코드가 chunk_size 를 넘으면 본문만 나뉘고 metadata 는 조각마다 레코드 전체 값으로 복사된다.
@@ -282,10 +282,10 @@ def _check_stock_insight_same_record_meta(chunks: list) -> list[str]:
     return problems
 
 
-def check_stock_insight_split_per_record(chunks: list) -> list[str]:
+def check_chartview_sss_split_per_record(chunks: list) -> list[str]:
     """작은 chunk_size 로 돌렸을 때 모든 레코드가 실제로 둘 이상으로 나뉘었다(#419).
 
-    나뉘지 않으면 `_check_stock_insight_same_record_meta` 가 아무것도 검증하지 못한다.
+    나뉘지 않으면 `_check_chartview_sss_same_record_meta` 가 아무것도 검증하지 못한다.
     """
     counts: dict = {}
     for chunk in chunks:
@@ -294,7 +294,7 @@ def check_stock_insight_split_per_record(chunks: list) -> list[str]:
     return [f"분할되지 않은 레코드가 있습니다: {unsplit}"] if unsplit else []
 
 
-def check_stock_insight_row_merge(chunks: list) -> list[str]:
+def check_chartview_sss_row_merge(chunks: list) -> list[str]:
     """AI차트뷰 원천은 세부내용을 여러 행에 문자 단위로 잘라 보낸다.
 
     row_merge 가 종목코드+뉴스일자 묶음을 등록번호별 게시물 라인번호 순으로 이어붙여
@@ -372,13 +372,13 @@ def check_stock_insight_row_merge(chunks: list) -> list[str]:
     leaked = sorted({"md_stck_itm_c", "kosc_stck_itm_c", "nat_c"} & set(first))
     if leaked:
         problems.append(f"매핑하지 않은 원천 컬럼이 metadata 에 실렸습니다: {leaked}")
-    problems += _check_stock_insight_keeps_source_text(chunks)
-    problems += _check_stock_insight_same_record_meta(chunks)
+    problems += _check_chartview_sss_keeps_source_text(chunks)
+    problems += _check_chartview_sss_same_record_meta(chunks)
     return problems
 
 
 
-def check_stock_insight_scattered_merge(chunks: list) -> list[str]:
+def check_chartview_sss_scattered_merge(chunks: list) -> list[str]:
     """같은 종목코드·뉴스일자 행은 떨어져 있어도 한 레코드로 모인다(현장 캡처 재현).
 
     테슬라는 4556 의 1~3행과 4~7행이 엔비디아를 사이에 두고 갈려 있다. 홀로그램은 4637
@@ -418,8 +418,8 @@ def check_stock_insight_scattered_merge(chunks: list) -> list[str]:
             json.loads(desc)
         except ValueError:
             problems.append(f"{name}: DETAIL_DESC 가 JSON 으로 복원되지 않았습니다(조각 순서 오류)")
-    problems += _check_stock_insight_keeps_source_text(chunks)
-    problems += _check_stock_insight_same_record_meta(chunks)
+    problems += _check_chartview_sss_keeps_source_text(chunks)
+    problems += _check_chartview_sss_same_record_meta(chunks)
     return problems
 
 
@@ -850,7 +850,7 @@ def check_term_duplicate_rows(chunks: list) -> list[str]:
     return [] if found == expected else [f"(BIZ_ID, 최종수정일) {expected} 기대, 실제 {found}"]
 
 
-def check_shopping_hpp(chunks: list) -> list[str]:
+def check_shop_hpp(chunks: list) -> list[str]:
     """keep 코드가 있는 3건만 남고 SHOP_IDS 는 keep 코드만 원천 순서대로 담는다. 할인율은 할인금액 × 100 / 정가의 내림이다. KEYWORDS 메타와 본문 키워드 줄에 같은 값이 두 번 나오지 않는다."""
     problems = []
     found = [(c.get("BIZ_ID"), c.get("BRAND_C"), c.get("SHOP_IDS"), c.get("DISCOUNT_RATE")) for c in chunks]
@@ -958,7 +958,7 @@ def check_table_edge(*, long_cells: bool = False, oversized_page: int | None = N
 
 
 # 레코드가 모두 filter·keep 에서 빠져 빈 결과가 정상인 케이스. 경고 로그는 OUTPUT_CHECKS 가 본다.
-EMPTY_RESULT_CASES = {("shopping_hpp", "monimo_shopping_hpp_sample.json")}
+EMPTY_RESULT_CASES = {("shop_hpp", "monimo_shop_hpp_sample.json")}
 
 # 설정의 원천 형식과 다른 입력이라 custom_fields 매핑이 걸리지 않는 케이스. yaml 의 필수·상수
 # 필드 단정을 건너뛰고 전용 단정(EXTRA_CHECKS)과 공통 본문 단정만 적용한다. cs_hpp 설정은
@@ -973,7 +973,7 @@ CONFIG_NOT_APPLIED = {
 
 
 EXTRA_CHECKS = {
-    ("term", "monimo_term_duplicate_rows_sample.xlsx"): check_term_duplicate_rows,
+    ("term_ifp", "monimo_term_duplicate_rows_sample.xlsx"): check_term_duplicate_rows,
     ("product_slf", "monimo_product_slf_fields_sample.md"): check_valid_period,
     ("product_slf", "monimo_product_slf_sample.md"):
         lambda chunks: check_front_matter(chunks) + check_product_attrs_once(chunks),
@@ -989,22 +989,22 @@ EXTRA_CHECKS = {
     ("cs_hpp", "monimo_cs_hpp_rich_table_sample.html"): check_cs_hpp_degenerate_table,
     ("cs_hpp", ".INC_235488_02_20260626103138.html.parsed"): check_cs_hpp_parsed_ext,
     ("product_hpp", "monimo_product_hpp_rich_table_sample.json"): check_product_hpp_link_labels,
-    ("stock_insight", "monimo_stock_insight_sample.txt"): check_stock_insight_row_merge,
-    ("stock_insight", "monimo_stock_insight_split_sample.txt"): check_stock_insight_scattered_merge,
+    ("chartview_sss", "monimo_chartview_sss_sample.txt"): check_chartview_sss_row_merge,
+    ("chartview_sss", "monimo_chartview_sss_split_sample.txt"): check_chartview_sss_scattered_merge,
     ("cs_ssf", "monimo_cs_ssf_sample.dtms"): lambda chunks: check_cs_ssf_delimited(chunks) + check_title_kept(
         "[보상콜] OTP 인증 오류 시 사고 접수 & 보상 안내")(chunks),
     ("cs_slf", "monimo_cs_slf_sample.json"): check_title_kept(
         "보험계약대출 이자 금액이 차이나는 이유가 무엇인가요? (추가대출고객,중도이자상환고객,CD/ATM 이용고객 등)",
         "모니모 앱에서 OTP 재발급 신청 & 해지는 어떻게 하나요?"),
-    ("monimo_event", "monimo_event_title_sample.json"): check_title_kept(
+    ("event_ifp", "monimo_event_title_sample.json"): check_title_kept(
         "KB국민카드 & monimo Pay 첫 결제 최대 5만원 캐시백"),
     ("cs_ssf", "monimo_cs_ssf_layout_table_sample.dtms"): check_cs_ssf_layout_table,
     ("cs_ssf", "monimo_cs_ssf_raw_quote_sample.dtms"): check_cs_ssf_raw_quote,
-    ("shopping_hpp", "monimo_shopping_hpp_sample_keep.json"): check_shopping_hpp,
+    ("shop_hpp", "monimo_shop_hpp_sample_keep.json"): check_shop_hpp,
     ("cs_ssf", "monimo_cs_ssf_sample.dtms"): check_last_mod_dt(0),
     ("cs_sss", "monimo_cs_sss_sample.json"): check_last_mod_dt(0),
     ("cs_hpp", "monimo_cs_hpp_chunksize_sample.json"): check_last_mod_dt(20260825),
-    ("monimo_news", "TD00008415_d_5199.html.json"): check_biz_id_from_filename("TD00008415"),
+    ("news_ifp", "TD00008415_d_5199.html.json"): check_biz_id_from_filename("TD00008415"),
     ("product_slf", "monimo_product_slf_table_edge_sample.md"):
         check_table_edge(long_cells=True, oversized_page=7),
     # 계층 헤더의 하위 라벨(사례4)과 리프 상한으로 줄인 HEADER(사례9)가 남는다.
@@ -1046,19 +1046,19 @@ def check_span_table_contained_duplicate(output: str) -> list[str]:
 
 def check_all_filtered_warning(output: str) -> list[str]:
     """레코드가 모두 filter·keep 에서 빠진 파일을 parse·chunk 가 실패 없이 빈 결과로 알리는가."""
-    wants = ("빈 결과로 처리: shopping_hpp 레코드 12/12건이 filter·keep 조건에서 제외됨",
+    wants = ("빈 결과로 처리: shop_hpp 레코드 12/12건이 filter·keep 조건에서 제외됨",
              "chunk 0건으로 처리: parse 단계에서 레코드 12건이 모두 filter·keep 조건에서 제외됨")
     return [f"경고 로그 없음: {want}" for want in wants if want not in output]
 
 
 # 실행 로그(stdout+stderr)에 대한 단정. 변환기 경고처럼 청크에 남지 않는 신호를 본다.
 OUTPUT_CHECKS = {
-    ("shopping_hpp", "monimo_shopping_hpp_sample.json"): check_all_filtered_warning,
+    ("shop_hpp", "monimo_shop_hpp_sample.json"): check_all_filtered_warning,
     ("product_slf", "monimo_product_slf_table_edge_sample.md"): check_table_edge_warning,
     ("product_slf", "monimo_product_slf_span_table_sample.md"): check_span_table_contained_duplicate,
     ("cs_ssf", "monimo_cs_ssf_sample.dtms"): check_no_json_parse_warning,
     ("cs_ssf", "monimo_cs_ssf_layout_table_sample.dtms"): check_no_json_parse_warning,
-    ("stock_insight", "monimo_stock_insight_split_sample.txt"): check_row_merge_warning_kept,
+    ("chartview_sss", "monimo_chartview_sss_split_sample.txt"): check_row_merge_warning_kept,
 }
 
 CHARACTER_CASE_SIZE = 1024  # docling 입력의 chunk_size 하한(min_chunk_size 기본값)
@@ -1081,15 +1081,15 @@ def check_character_chunks(chunks: list) -> list[str]:
 # CASES 의 튜플 형태는 골든 하네스(parse_chunk_golden.py)가 함께 쓰므로 여기에 따로 둔다.
 # (doc_type, 샘플, chunk_size, 추가 단정, 비고)
 FORCED_SPLIT_CASES = [
-    ("stock_insight", MONIMO / "monimo_stock_insight_split_sample.txt", 200,
-     check_stock_insight_split_per_record, "떨어진 행 병합 후 분할"),
-    ("product_ssf", MONIMO / "monimo_product_ssf_html_table_sample.md", CHARACTER_CASE_SIZE,
+    ("chartview_sss", MONIMO / "monimo_chartview_sss_split_sample.txt", 200,
+     check_chartview_sss_split_per_record, "떨어진 행 병합 후 분할"),
+    ("product_ssf",  MONIMO / "monimo_product_ssf_html_table_sample.md", CHARACTER_CASE_SIZE,
      check_character_chunks, "chunk_mode=character"),
 ]
 # 분할 강제 케이스 중 chunk_mode 를 바꿔 돌리는 것. 없으면 기본(section)이다.
 FORCED_SPLIT_MODES = {("product_ssf", "monimo_product_ssf_html_table_sample.md"): "character"}
 
-# 이상 청크 검증(chunking.validation) 케이스. 샘플 생성 스크립트는
+# 이상 청크 검증(최상단 validation) 케이스. 샘플 생성 스크립트는
 # tools/parse_chunk/make_chunk_quality_sample.py 다. custom_fields 블록이 없는 원천이라
 # CASES 와 따로 돌린다. 불량 본문 표식은 그 스크립트의 E06·E08·E10·E11 과 같다.
 QUALITY_DOC_TYPE = "chunk_quality"
@@ -1151,8 +1151,8 @@ QUALITY_CASES = [
     (None, SAMPLES / "chunk_quality_rows.json", check_quality_rows, "빈 행·기호 행 제외"),
     (None, SAMPLES / "chunk_quality_all_bad.md", None, "전부 불량 → CHUNK_ALL_REJECTED"),
     (None, SAMPLES / "chunk_quality_text.json", check_quality_text, "쪽 번호만 남은 평문 제외"),
-    ("faq", MONIMO / "monimo_faq_quality_sample.json", check_quality_faq, "깨짐·반복 답변 레코드 제외"),
-    ("product_ssf", MONIMO / "monimo_product_ssf_quality_sample.md", check_quality_ssf,
+    ("faq_ifp",      MONIMO / "monimo_faq_quality_sample.json", check_quality_faq, "깨짐·반복 답변 레코드 제외"),
+    ("product_ssf",  MONIMO / "monimo_product_ssf_quality_sample.md", check_quality_ssf,
      "변환 실패 쪽 제외"),
 ]
 
@@ -1179,7 +1179,8 @@ def verify_chunker_config() -> Path:
 def quality_chunker_config(out_root: Path) -> Path:
     """검증용 청커 설정에 drop 모드 검증을 얹은 사본. 배포 설정은 건드리지 않는다."""
     cfg = yaml.safe_load(verify_chunker_config().read_text(encoding="utf-8")) or {}
-    cfg.setdefault("chunking", {})["validation"] = {"enable": True, "action": "drop"}
+    cfg["validation"] = {"checks": dict.fromkeys(
+        ("blank", "no_content", "broken_chars", "repetition", "min_chars"), "drop")}
     path = out_root / "chunk_quality_chunker_config.yaml"
     path.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
     return path

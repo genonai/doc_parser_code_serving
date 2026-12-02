@@ -72,7 +72,9 @@ from genon.preprocessor.processing.enrichment.json_semantic import (
     build_semantic_json_mappers,
 )
 from genon.preprocessor.processing.enrichment.markdown_front_matter import (
+    REQUEST_PARAM_KEY as FRONT_MATTER_PARAM_KEY,
     build_markdown_front_matter_specs,
+    build_markdown_heading_metadata_specs,
     build_markdown_text_fence_specs,
     build_markdown_sections_specs,
     build_html_marker_heading_doc_types,
@@ -110,7 +112,7 @@ def _handle_stage_error(exc: Exception, stage: str) -> None:
 
     - lenient(기본): 기존처럼 warning 후 계속(soft-fail, 하위호환).
     - strict: stage/error_type 를 실어 GenosServiceException 으로 재-raise(Temporal 경로).
-    - parse 설정 `defaults.llm_call_failure: fail`: LLM 호출 실패면 strict 와 같이 재-raise 한다.
+    - parse 설정 `validation.checks.llm_call_failure: fail`: LLM 호출 실패면 strict 와 같이 재-raise 한다.
       설정 충돌 같은 그 밖의 예외와 LLM 을 쓰지 않는 doc_type_stamp 에는 적용하지 않는다.
     정책은 요청 스코프 CacheContext 에서 읽는다(단일 소스).
     """
@@ -122,9 +124,9 @@ def _handle_stage_error(exc: Exception, stage: str) -> None:
         # 원인 원문은 길 수 있어 맨 끝에 둔다 — 콘솔(220자)·GenOS(약 500자)에서 앞의 안내가 먼저 보인다.
         if by_config:
             also = ", 요청의 error_policy=strict 도 제거 필요" if by_request else ""
-            message = (f"enrichment {stage} LLM 호출 실패로 parse 중단(defaults.llm_call_failure=fail): {exc}\n"
+            message = (f"enrichment {stage} LLM 호출 실패로 parse 중단(validation.checks.llm_call_failure=fail): {exc}\n"
                        f"LLM 호출이 실패해도 계속하려면 이 activity 의 config.yaml 의 "
-                       f"defaults.llm_call_failure 를 warn 으로 변경 필요{also}")
+                       f"validation.checks.llm_call_failure 를 report 로 변경 필요{also}")
         else:
             message = (f"enrichment {stage} 단계 실패로 파싱 중단(error_policy=strict): {exc}\n"
                        "요청에서 error_policy 를 빼면 이 단계만 건너뛰고 계속함")
@@ -160,6 +162,7 @@ from genon.preprocessor.processing.common import loaders as ld
 from genon.preprocessor.processing.common import docling_ops as dops
 from genon.preprocessor.processing.common import parser_config as pcfg
 from genon.preprocessor.processing.common import pdf_artifact as pa
+from genon.preprocessor.processing.common import section_header_paths as shp
 from genon.preprocessor.processing.common.reason_codes import CodedValueError, os_error_reason, reason_of
 from genon.preprocessor.processing.serialize import parse_format as pf
 from genon.preprocessor.processing.common import runtime as rt
@@ -293,7 +296,7 @@ def _routing_error(message: str) -> "GenosServiceException":
 
 
 def _unknown_doc_type_error(message: str) -> "GenosServiceException":
-    """등록되지 않은 doc_type(`defaults.unknown_doc_type: fail`)."""
+    """등록되지 않은 doc_type(`validation.checks.unknown_doc_type: fail`)."""
     return GenosServiceException("1", message, error_type="permanent", reason_code="PARSE_P002")
 
 
@@ -708,28 +711,27 @@ class ParserCore:
         self._xlsx_cfg = self._intel._xlsx_cfg
         self._md_cfg = self._intel._md_cfg
         self._ext_aliases = self._intel._ext_aliases
-        self._verify_extension = getattr(self._intel, "_verify_extension", False)
-        self._verify_table_markup = getattr(self._intel, "_verify_table_markup", False)
         self._config_dir = self._intel._config_dir
         # extractor=tabular_mapping = xlsx 행별 매핑. 파싱 조기 분기(_parse_tabular_records)가 쓴다.
         self._tabular_custom_fields_mappers = _guard(
             "tabular_mapping", build_tabular_custom_fields_mappers,
             self._intel.custom_fields_cfgs)
 
-        defaults_cfg = _as_dict(cfg.get("defaults"))
-        log_level = _parse_optional_int(defaults_cfg.get("log_level"), "defaults.log_level")
-        if log_level is None:
-            log_level = 4
-        self._log_level = log_level
+        self._log_level = cp.resolve_log_level(cfg)
         self.setup_logging(self._log_level)   # 프로세스에 한 번(#481 F-C)
-        # 요청 doc_type 에 맞는 custom_fields 등록이 없을 때의 처리(warn | fail).
-        self._unknown_doc_type = _guard(
-            "defaults.unknown_doc_type", pcfg.resolve_unknown_doc_type_policy,
-            defaults_cfg.get("unknown_doc_type"))
-        # LLM 호출 실패 시 처리(warn | fail). fail 이면 요청 컨텍스트에 실어 첫 실패에서 중단한다.
-        self._llm_call_failure = _guard(
-            "defaults.llm_call_failure", pcfg.resolve_llm_call_failure_policy,
-            defaults_cfg.get("llm_call_failure"))
+        # 검사·오류 발생 시 처리(validation.checks). 옛 위치의 키는 기동 오류로 막는다.
+        #   unknown_doc_type    요청 doc_type 에 맞는 custom_fields 등록이 없을 때(report | fail)
+        #   llm_call_failure    LLM 호출 실패 시. fail 이면 요청 컨텍스트에 실어 첫 실패에서 중단한다
+        #   extension_mismatch  확장자와 실제 내용 형식 불일치(PARSE_D014). 별칭이 적용된 파일은 보지 않는다
+        #   broken_table        표 HTML 의 닫는 태그·<tr> 누락(PARSE_D015)
+        try:
+            validation = pcfg.parse_validation(cfg)
+        except ValueError as exc:
+            raise _config_error(f"parse 설정 오류: {exc}") from exc
+        self._unknown_doc_type = validation["unknown_doc_type"]
+        self._llm_call_failure = validation["llm_call_failure"]
+        self._extension_mismatch = validation["extension_mismatch"]
+        self._broken_table = validation["broken_table"]
 
         self._hwp = HwpDocumentLoader()
         self._docx = DocxDocumentLoader()
@@ -817,6 +819,18 @@ class ParserCore:
         # markdown.sections = 헤딩 기준으로 청크 본문에 넣을 섹션을 고른다(생성 안내 섹션 제외 등).
         self._markdown_sections_specs = _guard(
             "markdown.sections", build_markdown_sections_specs, cf_cfgs)
+        # markdown.heading_metadata = heading 바로 뒤 yaml 블록의 경로를 chunk HEADER 로 쓰고 본문에서 뺀다.
+        # 경로는 parse 결과 docling 문서에 실려 청커로 넘어가므로 output.format: docling 에서만 쓸 수 있다.
+        self._markdown_heading_metadata_specs = _guard(
+            "markdown.heading_metadata", build_markdown_heading_metadata_specs, cf_cfgs)
+        uses_paths = sorted({d for spec in self._markdown_heading_metadata_specs if spec.header_from
+                             for d in spec.doc_types})
+        if uses_paths and self._output_format != "docling":
+            raise _config_error(
+                f"custom_fields markdown.heading_metadata 설정 오류: header_from 은 output.format: docling 에서만 사용 가능 "
+                f"(output.format={self._output_format}, doc_type={uses_paths})\n"
+                f"{self._config_label} 의 output.format 을 docling 으로 지정하거나 header_from 삭제 필요"
+            )
         # html.marker_headings = h태그 없이 도형 마커로만 계층을 표현하는 원천에서 그 마커
         # 줄을 섹션 헤더로 승격한다. 대상 doc_type 이 아니면 사유 계산 자체를 켜지 않는다.
         self._html_marker_heading_doc_types = _guard(
@@ -852,6 +866,9 @@ class ParserCore:
 
     @staticmethod
     def _normalize_flatten_mode(value: Any) -> str:
+        # YAML 1.1 은 따옴표 없는 off 를 false 로 읽는다. text_cleanup.mode 와 같이 off 로 받는다.
+        if value is False:
+            return "off"
         mode = str(value).strip().lower()
         if mode not in {"auto", "always", "off"}:
             _log.warning(
@@ -878,6 +895,12 @@ class ParserCore:
         """런타임 doc_type 에 매칭되는 text_fence 설정. 없으면 None(전처리 없이 파싱)."""
         return self._single_json_match(
             self._markdown_text_fence_specs, runtime_doc_type, "markdown.text_fence")
+
+    def _markdown_heading_metadata_spec_for(self, runtime_doc_type: Any):
+        """런타임 doc_type 에 매칭되는 heading_metadata 설정. 없으면 None."""
+        return self._single_json_match(
+            getattr(self, "_markdown_heading_metadata_specs", ()), runtime_doc_type,
+            "markdown.heading_metadata")
 
     def _markdown_sections_spec_for(self, runtime_doc_type: Any):
         """런타임 doc_type 에 매칭되는 sections 설정. 없으면 None(섹션 선택 없이 파싱)."""
@@ -1115,19 +1138,22 @@ class ParserCore:
     @staticmethod
     def _prepare_markdown(
         file_path: str, work_dir: str, fm_spec, fence_spec, marker_headings: bool = False,
-        *, sections_spec=None,
+        *, sections_spec=None, front_matter_overrides=None, heading_metadata_spec=None,
     ) -> tuple[str, dict]:
         """Front matter / sections / text_fence 전처리를 적용한 파싱 경로와 enrichment context를 반환.
 
         하나라도 텍스트를 바꿨을 때만 파생 파일을 쓴다. 바뀐 것이 없으면 원본 경로를
         그대로 돌려주므로 docling 입력은 물론 artifacts 경로도 기존과 동일하다.
+        ``front_matter_overrides`` 는 요청 params 의 `front_matter` 값이며 원천 front matter 위에 덮는다.
+        ``heading_metadata_spec`` 이 header_from 을 쓰면 남은 heading 의 (레벨, 제목, 경로) 를
+        context 의 ``section_headings`` 에 담는다(docling 변환 뒤 heading 항목과 연결한다).
         """
         context: dict = {}
         text: str | None = None   # 전처리로 실제로 바뀐 텍스트만 담는다(None = 원본 그대로)
 
         if fm_spec is not None:
             try:
-                parsed = fm_spec.parse(file_path)
+                parsed = fm_spec.parse(file_path, front_matter_overrides)
             except OSError as exc:
                 # 파일 오류는 원천 형식 오류가 아니다. 성격을 errno 로 나눈다(#528).
                 code, kind = os_error_reason(exc, "PARSE")
@@ -1148,6 +1174,38 @@ class ParserCore:
                 }
                 text = parsed.filtered_text
 
+        if heading_metadata_spec is not None:
+            # front matter 다음에 돈다. sections 도 여기서 함께 고른다 — 메타를 뺀 뒤 빈 섹션을 판정하고
+            # 지워진 heading 의 경로를 함께 버려야 하기 때문이다.
+            source = text
+            if source is None:
+                try:
+                    source = Path(file_path).read_text(encoding="utf-8-sig")
+                except (OSError, UnicodeError) as exc:
+                    code, kind = os_error_reason(exc, "PARSE") if isinstance(exc, OSError) else ("PARSE_D009", "permanent")
+                    raise GenosServiceException(
+                        "1", f"Markdown 입력 읽기 실패: {Path(file_path).name} ({exc})",
+                        stage="custom_fields", error_type=kind, reason_code=code,
+                    ) from exc
+            try:
+                result = heading_metadata_spec.apply(source, Path(file_path).name, sections_spec)
+            except ValueError as exc:
+                raise GenosServiceException(
+                    "1", str(exc) if reason_of(exc) == "PARSE_D016" else f"{exc} ({Path(file_path).name})",
+                    stage="custom_fields", error_type="permanent",
+                    reason_code=reason_of(exc, "PARSE_D016"),
+                ) from exc
+            if result.changed:
+                text = result.text
+            if result.headings:
+                context["section_headings"] = result.headings
+                _log.info(
+                    f"{Path(file_path).name}: heading 뒤 yaml 블록의 경로를 chunk HEADER 로 사용 "
+                    f"(경로 있는 heading={sum(h.path is not None for h in result.headings)}개, "
+                    f"설정 source.pre.markdown.heading_metadata)"
+                )
+            sections_spec = None   # 위에서 이미 골랐다
+
         if sections_spec is not None:
             # front matter 다음, text_fence 전에 돈다 — 원본 펜스가 남아 있어야 펜스 안의
             # '#' 줄을 헤딩으로 오인하지 않는다.
@@ -1167,7 +1225,7 @@ class ParserCore:
                 ) from exc
             if removed:
                 _log.info(
-                    f"{Path(file_path).name}: source.pre.markdown.sections 설정으로 섹션 제외 "
+                    f"{Path(file_path).name}: source.pre.markdown.sections 설정으로 섹션 정리 "
                     f"(지운 heading={removed}개)"
                 )
                 text = selected
@@ -2153,7 +2211,9 @@ class ParserCore:
             fence_spec = self._markdown_text_fence_spec_for(doc_type)
             marker_on = self._markdown_marker_headings_enabled(doc_type)
             sections_spec = self._markdown_sections_spec_for(doc_type)
-            if fm_spec is None and fence_spec is None and not marker_on and sections_spec is None:
+            hm_spec = self._markdown_heading_metadata_spec_for(doc_type)
+            if (fm_spec is None and fence_spec is None and not marker_on and sections_spec is None
+                    and hm_spec is None):
                 parse_path, artifacts_from = path, artifacts_source
             else:
                 # front matter를 제외하거나 ```text 펜스를 단락으로 되돌린 파생
@@ -2162,7 +2222,12 @@ class ParserCore:
                 parse_path, front_matter_context = self._prepare_markdown(
                     path, job.temp_dir("parser_md_"), fm_spec, fence_spec, marker_on,
                     sections_spec=sections_spec,
+                    front_matter_overrides=job.params.get(FRONT_MATTER_PARAM_KEY),
+                    heading_metadata_spec=hm_spec,
                 )
+                section_headings = front_matter_context.pop("section_headings", None)
+                if section_headings:
+                    job.ctx["section_headings"] = section_headings
                 artifacts_from = artifacts_source or (path if parse_path != path else None)
                 job.params = {**job.params, "_markdown_front_matter": front_matter_context}
         else:
@@ -2196,6 +2261,13 @@ class ParserCore:
         )
         if job.ext in (".html", ".htm"):
             self._warn_if_thin_html(prepared["origin"], doc)
+        section_headings = job.ctx.get("section_headings")
+        if section_headings:
+            try:
+                shp.store(doc, shp.link(doc, section_headings, os.path.basename(job.file_path)))
+            except CodedValueError as exc:
+                raise GenosServiceException("1", str(exc), error_type="permanent",
+                                            reason_code=exc.reason_code) from exc
         return doc
 
     async def _route_delimited_records(self, file_path: str, ext: str, ctx: dict, **kwargs):
@@ -2405,10 +2477,10 @@ class ParserCore:
 
         job = jb.ParseJob(request=request, file_path=file_path, ext=ext,
                           doc_type=doc_type, params=kwargs)
-        # 등록 없는 doc_type 은 파싱 작업을 시작하기 전에 드러낸다(defaults.unknown_doc_type).
+        # 등록 없는 doc_type 은 파싱 작업을 시작하기 전에 드러낸다(validation.checks.unknown_doc_type).
         pcfg.check_doc_type_configured(
             getattr(getattr(self, "_intel", None), "custom_fields_cfgs", ()), job.doc_type,
-            getattr(self, "_unknown_doc_type", "warn"), _unknown_doc_type_error,
+            getattr(self, "_unknown_doc_type", "report"), _unknown_doc_type_error,
             config_path=getattr(self, "_config_label", None))
         # 분기 사이에 공유되는 상태. enrichment_context 는 후처리가 채워 응답 metadata 로 나간다.
         job.ctx = {"enrichment_context": {}, "artifacts_source": None, "job": job}
@@ -2427,9 +2499,9 @@ class ParserCore:
 
         # #329: LLM 캐시 / error_policy 컨텍스트를 요청 스코프로 설정(/parse 는 body 의
         # workflow_id/run_id 로 스코프 유도). ThreadPool 워커엔 in_current_context 로 전파.
-        # LLM 호출 실패 중단 판정(설정 defaults.llm_call_failure=fail 또는 요청 strict)을 함께 싣는다.
+        # LLM 호출 실패 중단 판정(설정 validation.checks.llm_call_failure=fail 또는 요청 strict)을 함께 싣는다.
         cache_token = _set_cache_context(with_llm_call_failure(
-            _resolve_cache_context(job.params), getattr(self, "_llm_call_failure", "warn")))
+            _resolve_cache_context(job.params), getattr(self, "_llm_call_failure", "report")))
         # 변환 PDF 정책(요청 스코프). 프로세서는 싱글턴이라 요청마다 새로 만든다.
         # kwargs 가 yaml 을 덮어쓴다: keep_pdf(0/1) / pdf_dir(경로).
         pdf_policy = getattr(self, "_pdf_output", pa.PdfArtifactOptions()).for_request(
@@ -2444,7 +2516,7 @@ class ParserCore:
         job.notes["cache_token"] = cache_token
         job.notes["pdf_policy"] = pdf_policy
         # 표 HTML 구조 검사(#773)는 레코드 필드 변환까지 걸치므로 요청 범위로 켠다.
-        job.notes["table_markup_token"] = table_markup.enable(getattr(self, "_verify_table_markup", False))
+        job.notes["table_markup_token"] = table_markup.enable(getattr(self, "_broken_table", "disabled"))
         try:
             # 비정상/암호화 파일 사전 감지(이슈 #278/#307): 지원 포맷 매직헤더에 하나도 안 맞고
             # 텍스트도 아니면(=DRM 암호화/손상 바이너리) 파싱/변환 단계의 garbage 처리를 유발하므로
@@ -2457,10 +2529,14 @@ class ParserCore:
                     error_type="permanent", reason_code="PARSE_D009",
                 )
             # 확장자 별칭은 운영자가 그 확장자의 실제 형식을 지정한 것이므로 검사하지 않는다.
-            if ext == raw_ext and getattr(self, "_verify_extension", False):
+            extension_mode = getattr(self, "_extension_mismatch", "disabled")
+            if ext == raw_ext and extension_mode != "disabled":
                 actual = fp.detect_extension_mismatch(file_path, raw_ext)
-                if actual:
-                    name = os.path.basename(file_path)
+                name = os.path.basename(file_path)
+                if actual and extension_mode == "report":
+                    _log.warning(f"{name} 확장자({raw_ext})와 실제 형식({actual}) 불일치, 처리 계속 "
+                                 f"(validation.checks.extension_mismatch=report)")
+                elif actual:
                     _log.warning(f"{name} 처리 중단: 확장자({raw_ext})와 실제 형식({actual}) 불일치")
                     raise GenosServiceException(
                         "1", f"{name} 처리 불가: 확장자({raw_ext})와 실제 형식({actual}) 불일치\n"

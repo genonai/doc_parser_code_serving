@@ -13,6 +13,15 @@
 
 `after_heading` 이 일치하지 않아도 `exclude` 는 적용한다. 둘 다 해당이 없으면 원문 그대로다.
 
+sections 블록이 있으면(빈 블록 포함) 위 두 단계 뒤에 빈 헤딩 정리를 항상 한다. 내용이 빈
+섹션도 헤딩을 남기는 원천(상품생명·상품화재 캡쳐 형식)용이다.
+
+  - 본문이 빈 줄·HTML 주석뿐이고 하위 헤딩도 없는 헤딩 줄을 지운다. 하위가 모두 지워진
+    부모도 같은 규칙으로(아래에서 위로) 지운다. 주석 줄(source_page 등)과 H1(문서 제목)은 남긴다.
+
+헤딩 뒤 yaml 메타 블록은 여기서 다루지 않는다. `heading_metadata`(md_heading_metadata.py)가
+메타를 정리한 뒤 `select_lines` 로 이 선택을 부른다.
+
 ## 왜 exclude 범위가 "다음 헤딩 직전까지"인가
 
 마크다운 섹션 의미대로 하위 헤딩까지 지우면 `## 내용 색인` 아래 `### 원문 1쪽` 처럼
@@ -44,6 +53,7 @@ import fnmatch
 import re
 from dataclasses import dataclass
 from typing import Any
+
 from genon.preprocessor.processing.common.reason_codes import CodedValueError
 
 _ATX_RE = re.compile(r"^ {0,3}(?P<hashes>#{1,6})(?:[ \t]+(?P<title>.*?))?(?:[ \t]+#+)?[ \t]*$")
@@ -157,7 +167,13 @@ def _scan(lines: list[str], markup: set[int] | None = None) -> list[_Heading]:
             continue
         if "<!--" in line and "-->" not in line.split("<!--", 1)[1]:
             end = _skip_block(lines, i, lambda text: "-->" in text)
-            markup.update(range(i, end + 1))
+            markup.update(range(i + 1, end))
+            # 여닫는 줄은 주석 밖에 글자가 없을 때만 표기 줄이다(`본문 <!--`, `--> 본문` 은 본문)
+            if not line.split("<!--", 1)[0].strip():
+                markup.add(i)
+            tail = lines[end].rstrip("\r\n")
+            if end > i and not ("-->" in tail and tail.split("-->", 1)[1].strip()):
+                markup.add(end)
             i = end + 1
             continue
         raw_html = _RAW_HTML_OPEN_RE.match(line)
@@ -226,6 +242,10 @@ class MarkdownSectionsSpec:
         """섹션을 고른 텍스트와 지운 헤딩 수를 돌려준다. 바뀐 것이 없으면 (원문, 0)."""
         return transform(text, self.after_heading, self.exclude)
 
+    def select_lines(self, lines: list[str]) -> tuple[list[str], int]:
+        """줄 목록 판 `apply`. 남는 줄은 받은 객체 그대로 돌려준다(heading_metadata 가 경로를 붙여 둔다)."""
+        return _select(lines, self.after_heading, self.exclude)
+
 
 def _cut_before(lines: list[str], pattern: HeadingPattern) -> tuple[list[str], bool]:
     headings = _scan(lines)
@@ -266,6 +286,50 @@ def _drop_sections(lines: list[str], patterns: tuple[HeadingPattern, ...]) -> tu
     return [line for k, line in enumerate(lines) if k not in drop], removed
 
 
+def _drop_empty_headings(lines: list[str]) -> tuple[list[str], int]:
+    """본문이 빈 줄·주석뿐이고 남은 하위 헤딩도 없는 헤딩 줄을 지운다(아래에서 위로)."""
+    markup: set[int] = set()
+    headings = _scan(lines, markup)
+    drop: set[int] = set()
+    for pos in range(len(headings) - 1, -1, -1):
+        h = headings[pos]
+        if h.level == 1:
+            continue   # 문서 제목은 HEADER 경로의 첫 단계라 남긴다
+        nxt = next((g for g in headings[pos + 1:] if g.index not in drop), None)
+        if nxt is not None and nxt.level > h.level:
+            continue   # 하위 헤딩이 남아 있으면 경로에 필요하다
+        end = nxt.index if nxt is not None else len(lines)
+        if any(k not in drop and k not in markup and lines[k].strip()
+               and not _SINGLE_COMMENT_RE.match(lines[k])
+               for k in range(h.index + 1, end)):
+            continue
+        drop.add(h.index)
+    return [line for k, line in enumerate(lines) if k not in drop], len(drop)
+
+
+def _select(
+    lines: list[str],
+    after_heading: HeadingPattern | None,
+    exclude: tuple[HeadingPattern, ...],
+) -> tuple[list[str], int]:
+    removed = 0
+    if after_heading is not None:
+        lines, cut = _cut_before(lines, after_heading)
+        removed += int(cut)
+    if exclude:
+        lines, dropped = _drop_sections(lines, exclude)
+        removed += dropped
+    lines, dropped = _drop_empty_headings(lines)
+    removed += dropped
+    if removed and not _has_body(lines):
+        raise CodedValueError(
+            "source.pre.markdown.sections 적용 후 남은 본문 없음\n"
+            "after_heading·exclude 설정이 문서 구조와 맞는지 확인 필요",
+            "PARSE_D012",
+        )
+    return lines, removed
+
+
 def transform(
     text: str,
     after_heading: HeadingPattern | None = None,
@@ -279,21 +343,9 @@ def transform(
         trailing_added = True
     else:
         trailing_added = False
-    removed = 0
-    if after_heading is not None:
-        lines, cut = _cut_before(lines, after_heading)
-        removed += int(cut)
-    if exclude:
-        lines, dropped = _drop_sections(lines, exclude)
-        removed += dropped
+    lines, removed = _select(lines, after_heading, exclude)
     if not removed:
         return text, 0
-    if not _has_body(lines):
-        raise CodedValueError(
-            "source.pre.markdown.sections 적용 후 남은 본문 없음\n"
-            "after_heading·exclude 설정이 문서 구조와 맞는지 확인 필요",
-            "PARSE_D012",
-        )
     out = "".join(lines)
     if trailing_added and out.endswith("\n"):
         out = out[:-1]

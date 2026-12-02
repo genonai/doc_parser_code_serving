@@ -1,7 +1,7 @@
-"""이상 청크 판정(chunking.validation).
+"""이상 청크 판정(설정 파일 최상단 validation).
 
 유효 내용이 없거나, 지나치게 짧거나, 반복·문자 손상이 심한 청크를 찾아 적재 대상에서
-뺀다. 기준은 yaml `chunking.validation` 블록이 정하고, 모든 판정은 사람이 읽을 수 있는
+뺀다. 기준은 yaml 최상단 `validation` 블록이 정하고, 모든 판정은 사람이 읽을 수 있는
 근거(측정값·임계값)를 남긴다. 기본값의 근거와 재측정 방법은 manual/chunking_processor.md
 "판정 기준의 근거" 절에 있다.
 
@@ -15,8 +15,9 @@
   min_chars       내용 문자 수가 유형별 하한 미만
   foreign_script  한국어·영어가 아닌 문자체계가 섞임(선택 검사, 제목 포함)
 
-검사마다 처리(disabled·report·drop·fail)를 정하고, 한 청크가 여러 검사에 걸리면 가장 무거운
-처리를 따른다(Config.mode, judge).
+검사마다 처리(disabled·report·drop·fail)를 정하고(적지 않은 검사는 disabled), 한 청크가 여러
+검사에 걸리면 판정한 검사들 중 가장 무거운 처리를 따른다(Config.mode, judge). 요청 doc_type 이
+drop_whole_document 에 있으면 drop 판정은 chunk 제외 대신 문서 실패다(Session._stop_document).
 
 설계 원칙은 "애매하면 통과" 다. 정상 청크를 빼면 그 내용이 검색에서 영구히 사라지지만,
 놓친 불량 청크는 다음 조정에서 잡으면 된다. 아래 예외 규칙은 실제 청크 실측에서 오탐이 난 뒤
@@ -56,14 +57,19 @@ from genon.preprocessor.processing.core.errors import ChunkValidationError
 _log = logging.getLogger(__name__)
 
 ATTR = "_chunk_validation"
-# 처리 방식. report=기록만, drop=그 chunk 만 뺌, fail=문서 실패. 검사별 값에만 disabled 를 더 쓴다.
-ACTIONS = ("report", "drop", "fail")
-MODES = ("disabled",) + ACTIONS
+# 처리 방식. disabled=검사 안 함, report=기록만, drop=그 chunk 만 뺌(drop_whole_document 문서유형은
+# 문서 실패), fail=문서 실패.
+MODES = ("disabled", "report", "drop", "fail")
 _WEIGHT = {"report": 0, "drop": 1, "fail": 2}
-# 대표 사유를 고르는 순서(같은 처리끼리). 선택 검사는 action 을 따르지 않고 checks 에 적어야 켜진다.
+# 대표 사유를 고르는 순서(같은 처리끼리).
 REASONS = ("char_stutter", "blank", "no_content", "broken_chars", "repetition", "min_chars",
            "foreign_script")
+# 옛 action 이 한꺼번에 정하던 검사(이전 안내·측정 도구가 쓴다).
+BASIC_REASONS = ("blank", "no_content", "broken_chars", "repetition", "min_chars")
 OPTIONAL_REASONS = ("char_stutter", "foreign_script")
+# max_chars 는 chunk 를 판정하지 않고 최종 출력 길이만 보고하므로 report 까지만 받는다.
+CHECKS = REASONS + ("max_chars",)
+_MAX_CHARS_MODES = ("disabled", "report")
 # char_stutter: 같은 글자 반복 덩어리가 이만큼 이상 붙어 있으면 깨짐으로 본다(무무무무배배배배).
 STUTTER_MIN_RUNS = 2
 
@@ -81,11 +87,11 @@ SECTION_MAX_PATHS = 5
 
 @dataclass(frozen=True)
 class Config:
-    """검증 설정. 기본값은 실측(계획서 3.6)으로 정한 값이다.
+    """검증 설정. 기준값 기본값은 실측(계획서 3.6)으로 정한 값이다.
 
-    yaml 의 `limits.<검사>.<항목>` 은 아래 기준값 필드로 펼쳐 담는다(_LIMITS).
+    yaml 의 `limits.<검사>.<항목>` 은 아래 기준값 필드로 펼쳐 담는다(_LIMITS). checks 에
+    적지 않은 검사는 disabled 다.
     """
-    action: str = "report"          # checks 에 적지 않은 기본 검사의 처리: report | drop | fail
     checks: dict = field(default_factory=dict, hash=False)  # 검사 → disabled | report | drop | fail
     min_chars: int = 4              # 문서·평문 청크 내용 문자 하한
     row_min_chars: int = 0          # 행 청크 하한(FAQ·메뉴 보호를 위해 기본 끔)
@@ -94,16 +100,17 @@ class Config:
     repeat_max_share: float = 0.5   # 반복 중복 점유율 하한(이름과 달리 이 값 이상이면 걸린다)
     broken_max_share: float = 0.3   # 깨진 문자 점유율 하한(위와 같다)
     broken_min_count: int = 3
-    max_chars: int = 0              # 출력 청크 글자 수 상한(0 = 검사 안 함). 넘으면 보고만 한다(#528)
+    max_chars: int = 0              # 출력 청크 글자 수 상한(checks.max_chars: report 일 때만 0 초과). 보고만 한다(#528)
     stutter_min_run: int = 3        # char_stutter 의 글자당 반복 횟수
     foreign_min_count: int = 10     # foreign_script 의 외래 문자 수 하한
-    by_doc_type: dict = field(default_factory=dict, compare=False, hash=False)
+    # drop 판정을 chunk 제외 대신 문서 실패로 처리할 문서유형(정규화한 이름).
+    drop_whole_document: frozenset = field(default_factory=frozenset, compare=False, hash=False)
+    # 이 문서에 적용된 drop 범위. chunk | document(요청 doc_type 이 drop_whole_document 에 있음)
+    drop_scope: str = "chunk"
 
     def mode(self, reason: str) -> str:
-        """검사 하나의 처리. checks 에 적었으면 그 값, 아니면 기본 검사는 action, 선택 검사는 disabled."""
-        if reason in self.checks:
-            return self.checks[reason]
-        return "disabled" if reason in OPTIONAL_REASONS else self.action
+        """검사 하나의 처리. checks 에 적지 않았으면 disabled."""
+        return self.checks.get(reason, "disabled")
 
     @property
     def rejects(self) -> bool:
@@ -119,33 +126,34 @@ _LIMITS = {
     # 1 이면 모든 한글 두 글자가 걸린다.
     "char_stutter": {"run": ("stutter_min_run", 2)},
     "foreign_script": {"count": ("foreign_min_count", 1)},
+    "max_chars": {"count": ("max_chars", 1)},
 }
-_DOC_TYPE_KEYS = ("action", "checks", "limits", "max_chars")
-_TOP_KEYS = ("enable",) + _DOC_TYPE_KEYS + ("by_doc_type",)
-# 없앤 키 → 대신 쓸 키. 옛 설정을 조용히 무시하지 않고 기동 시 새 위치를 알린다.
+_WHERE = "validation"
+_TOP_KEYS = ("checks", "drop_whole_document", "limits")
+_BASIC_LIST = "·".join(BASIC_REASONS)
+# 없앤 키 → 옮길 방법. 옛 설정을 조용히 무시하지 않고 기동 시 새 위치를 알린다. 이름만 바꾼 것이
+# 아니라 뜻이 바뀐 키(enable·action·by_doc_type)는 옮기는 방법을 적는다.
 _REMOVED = {
-    "fail_on_any": "action: fail",
-    "fail_reasons": "checks.<검사>: fail",
-    "report_reasons": "checks.<검사>: report",
-    "stutter_min_run": "checks.char_stutter(켜기)·{where}.limits.char_stutter.run(기준값)",
-    "foreign_min_count": "checks.foreign_script(켜기)·{where}.limits.foreign_script.count(기준값)",
-    "min_chars": "limits.min_chars.text",
-    "row_min_chars": "limits.min_chars.row",
-    "table_min_chars": "limits.min_chars.table",
-    "repeat_min_count": "limits.repetition.count",
-    "repeat_max_share": "limits.repetition.share",
-    "broken_min_count": "limits.broken_chars.count",
-    "broken_max_share": "limits.broken_chars.share",
+    "enable": "삭제 필요(checks 에 적은 검사만 동작, enable: false 였으면 validation 블록 삭제)",
+    "action": f"validation.checks 에 기본 검사 5개({_BASIC_LIST})를 각각 그 값으로 지정 필요",
+    "by_doc_type": "action: fail 이던 문서유형은 validation.drop_whole_document 목록에 추가 필요"
+                   "(문서유형별 checks·limits 변경은 지원하지 않음)",
+    "drop_scope": "문서 전체를 보류할 문서유형을 validation.drop_whole_document 목록에 지정 필요",
+    "hold": "문서 전체를 보류할 문서유형을 validation.drop_whole_document 목록에 지정 필요",
+    "max_chars": "validation.checks.max_chars: report 와 validation.limits.max_chars.count: <글자 수> 로 지정 필요",
+    "fail_on_any": f"validation.checks 에 기본 검사 5개({_BASIC_LIST})를 각각 fail 로 지정 필요",
+    "fail_reasons": "validation.checks.<검사>: fail 로 지정 필요",
+    "report_reasons": "validation.checks.<검사>: report 로 지정 필요",
+    "stutter_min_run": "validation.checks.char_stutter(켜기)·validation.limits.char_stutter.run(기준값)으로 지정 필요",
+    "foreign_min_count": "validation.checks.foreign_script(켜기)·validation.limits.foreign_script.count(기준값)으로 지정 필요",
+    "min_chars": "validation.limits.min_chars.text 로 지정 필요",
+    "row_min_chars": "validation.limits.min_chars.row 로 지정 필요",
+    "table_min_chars": "validation.limits.min_chars.table 로 지정 필요",
+    "repeat_min_count": "validation.limits.repetition.count 로 지정 필요",
+    "repeat_max_share": "validation.limits.repetition.share 로 지정 필요",
+    "broken_min_count": "validation.limits.broken_chars.count 로 지정 필요",
+    "broken_max_share": "validation.limits.broken_chars.share 로 지정 필요",
 }
-
-
-def _check_keys(raw: dict, allowed: tuple, where: str) -> None:
-    for key in raw:
-        if key in _REMOVED and key not in allowed:
-            raise ValueError(f"{where}.{key}: 지원하지 않는 키임, "
-                             f"{where}.{_REMOVED[key].format(where=where)} 로 지정 필요")
-        if key not in allowed:
-            raise ValueError(f"{where}.{key}: 지원하지 않는 키임 (허용 키: {list(allowed)})")
 
 
 def _parse_number(value: Any, minimum: Optional[int], path: str) -> Any:
@@ -158,98 +166,108 @@ def _parse_number(value: Any, minimum: Optional[int], path: str) -> Any:
     return value
 
 
-def _parse_values(raw: dict, where: str) -> dict:
-    """action·checks·limits·max_chars → Config 필드 값."""
-    _check_keys(raw, _DOC_TYPE_KEYS, where)
+def _parse_checks(checks: Any) -> dict:
+    where = f"{_WHERE}.checks"
+    if not isinstance(checks, dict):
+        raise ValueError(f"{where}: 검사별 object 지정 필요 (예: 다음 줄에 blank: drop)")
+    for reason, mode in checks.items():
+        if reason not in CHECKS:
+            raise ValueError(f"{where}.{reason}: 지원하지 않는 검사임 (검사: {list(CHECKS)})")
+        allowed = _MAX_CHARS_MODES if reason == "max_chars" else MODES
+        if mode not in allowed or isinstance(mode, bool):
+            # yaml 은 따옴표 없는 off·no 를 false 로 읽는다.
+            raise ValueError(f"{where}.{reason}: {' | '.join(allowed)} 중 하나 지정 필요 "
+                             f"(받은 값={mode!r})")
+    return dict(checks)
+
+
+def _parse_limits(limits: Any) -> dict:
+    where = f"{_WHERE}.limits"
+    if not isinstance(limits, dict):
+        raise ValueError(f"{where}: 검사별 object 지정 필요 (예: 다음 줄에 min_chars: 아래 text: 4)")
     values: dict = {}
-    if "action" in raw:
-        if raw["action"] not in ACTIONS:
-            raise ValueError(f"{where}.action: {' | '.join(ACTIONS)} 중 하나 지정 필요 "
-                             f"(받은 값={raw['action']!r})")
-        values["action"] = raw["action"]
-    if "checks" in raw:
-        checks = raw["checks"]
-        if not isinstance(checks, dict):
-            raise ValueError(f"{where}.checks: 검사별 object 지정 필요 (예: {{char_stutter: fail}})")
-        for reason, mode in checks.items():
-            if reason not in REASONS:
-                raise ValueError(f"{where}.checks.{reason}: 지원하지 않는 검사임 (검사: {list(REASONS)})")
-            if mode not in MODES or isinstance(mode, bool):
-                # yaml 은 따옴표 없는 off·no 를 false 로 읽는다.
-                raise ValueError(f"{where}.checks.{reason}: {' | '.join(MODES)} 중 하나 지정 필요 "
-                                 f"(받은 값={mode!r})")
-        values["checks"] = dict(checks)
-    if "limits" in raw:
-        limits = raw["limits"]
-        if not isinstance(limits, dict):
-            raise ValueError(f"{where}.limits: 검사별 object 지정 필요 (예: {{min_chars: {{text: 4}}}})")
-        for reason, items in limits.items():
-            path = f"{where}.limits.{reason}"
-            if reason not in _LIMITS:
-                raise ValueError(f"{path}: 지원하지 않는 검사임 (기준값이 있는 검사: {list(_LIMITS)})")
-            if not isinstance(items, dict):
-                raise ValueError(f"{path}: 항목별 object 지정 필요 (허용 항목: {list(_LIMITS[reason])})")
-            for name, value in items.items():
-                if name not in _LIMITS[reason]:
-                    raise ValueError(f"{path}.{name}: 지원하지 않는 항목임 (허용 항목: {list(_LIMITS[reason])})")
-                key, minimum = _LIMITS[reason][name]
-                values[key] = _parse_number(value, minimum, f"{path}.{name}")
-    if "max_chars" in raw:
-        values["max_chars"] = _parse_number(raw["max_chars"], 1, f"{where}.max_chars")
+    for reason, items in limits.items():
+        path = f"{where}.{reason}"
+        if reason not in _LIMITS:
+            raise ValueError(f"{path}: 지원하지 않는 검사임 (기준값이 있는 검사: {list(_LIMITS)})")
+        if not isinstance(items, dict):
+            raise ValueError(f"{path}: 항목별 object 지정 필요 (허용 항목: {list(_LIMITS[reason])})")
+        for name, value in items.items():
+            if name not in _LIMITS[reason]:
+                raise ValueError(f"{path}.{name}: 지원하지 않는 항목임 (허용 항목: {list(_LIMITS[reason])})")
+            key, minimum = _LIMITS[reason][name]
+            values[key] = _parse_number(value, minimum, f"{path}.{name}")
     return values
+
+
+def _parse_doc_types(raw: Any) -> frozenset:
+    where = f"{_WHERE}.drop_whole_document"
+    if not isinstance(raw, list) or not all(isinstance(v, str) and v.strip() for v in raw):
+        raise ValueError(f"{where}: 문서유형 이름 목록 지정 필요 (예: [product_slf, news_ifp], "
+                         f"받은 값={raw!r})")
+    return frozenset(_normalize_doc_type(v) for v in raw)
 
 
 def _normalize_doc_type(value: Any) -> str:
     return str(value or "").strip().lower()
 
 
-def config_from_cfg(chunking_cfg: dict) -> Optional[Config]:
-    """yaml `chunking.validation` → Config. 블록이 없거나 enable 이 false 면 None.
+def config_from_cfg(cfg: dict) -> Optional[Config]:
+    """설정 파일 최상단 `validation` → Config. 블록이 없거나 동작하는 검사가 없으면 None.
 
-    오기입은 요청 때가 아니라 **기동 시** 실패한다(ValueError). enable: false 인 블록도
-    검사한다 — 켜는 순간 기동이 실패하는 설정을 미리 드러낸다.
+    checks 에 disabled 가 아닌 값으로 적은 검사(max_chars: report 포함)가 하나도 없으면 검증을
+    실행하지 않는다 — 메타 필드 대조(missing_fields) 보고도 하지 않는다. 오기입은 요청 때가
+    아니라 **기동 시** 실패한다(ValueError). 검사가 모두 disabled 인 블록도 검사한다.
     """
-    where = "chunking.validation"
-    raw = (chunking_cfg or {}).get("validation")
+    cfg = cfg or {}
+    # 옛 위치·옛 키는 한 번에 모두 알린다 — 하나씩 알리면 옮길 때마다 기동을 다시 해야 한다.
+    legacy = []
+    chunking = cfg.get("chunking")
+    if isinstance(chunking, dict) and "validation" in chunking:
+        legacy.append("chunking.validation: 지원하지 않는 위치임, 최상단 validation 블록으로 이동 필요"
+                      "(chunking 과 같은 들여쓰기)")
+        old = chunking["validation"]
+        if isinstance(old, dict):
+            legacy.extend(f"chunking.validation.{key}: 지원하지 않는 키임, {_REMOVED[key]}"
+                          for key in old if key in _REMOVED)
+    raw = cfg.get(_WHERE)
+    if isinstance(raw, dict):
+        legacy.extend(f"{_WHERE}.{key}: 지원하지 않는 키임, {_REMOVED[key]}" for key in raw if key in _REMOVED)
+    if legacy:
+        raise ValueError("\n".join(legacy))
     if raw is None:
         return None
     if not isinstance(raw, dict):
-        raise ValueError(f"{where}: object 지정 필요 (예: {{enable: true, action: report}})")
-    _check_keys(raw, _TOP_KEYS, where)
-    enable = raw.get("enable", False)
-    if not isinstance(enable, bool):
-        raise ValueError(f"{where}.enable: true/false 지정 필요 (받은 값={enable!r})")
-    values = _parse_values({k: v for k, v in raw.items() if k not in ("enable", "by_doc_type")}, where)
-    by_doc_type_raw = raw.get("by_doc_type") or {}
-    if not isinstance(by_doc_type_raw, dict):
-        raise ValueError(f"{where}.by_doc_type: doc_type 별 object 지정 필요")
-    by_doc_type: dict = {}
-    for doc_type, overrides in by_doc_type_raw.items():
-        path = f"{where}.by_doc_type.{doc_type}"
-        if not isinstance(overrides, dict):
-            raise ValueError(f"{path}: object 지정 필요 (예: {{action: fail}})")
-        by_doc_type[_normalize_doc_type(doc_type)] = _parse_values(overrides, path)
-    if not enable:
+        raise ValueError(f"{_WHERE}: object 지정 필요 (예: 다음 줄에 checks: 아래 blank: drop)")
+    for key in raw:
+        if key not in _TOP_KEYS:
+            raise ValueError(f"{_WHERE}.{key}: 지원하지 않는 키임 (허용 키: {list(_TOP_KEYS)})")
+    checks = _parse_checks(raw["checks"]) if "checks" in raw else {}
+    values = _parse_limits(raw["limits"]) if "limits" in raw else {}
+    doc_types = _parse_doc_types(raw["drop_whole_document"]) if "drop_whole_document" in raw else frozenset()
+    if checks.get("max_chars") == "report":
+        if "max_chars" not in values:
+            raise ValueError(f"{_WHERE}.limits.max_chars.count: checks.max_chars 가 report 이면 "
+                             f"1 이상의 정수 지정 필요")
+    else:
+        values.pop("max_chars", None)   # 기준값만 적으면 검사를 켜지 않는다
+    if not any(mode != "disabled" for mode in checks.values()):
         return None
-    return Config(**values, by_doc_type=by_doc_type)
+    return Config(checks=checks, drop_whole_document=doc_types, **values)
 
 
 def config_for(owner, doc_type: Any = None) -> Optional[Config]:
-    """processor 에 실린 설정에 doc_type 별 덮어쓰기를 적용한다. 꺼져 있으면 None.
+    """processor 에 실린 설정에 요청 doc_type 의 drop 범위를 적용한다. 꺼져 있으면 None.
 
-    일반 키는 교체하고 checks 는 검사 이름 단위로 합친다. 처리 방식은 덮어쓴 최종 설정에서
-    정하므로(Config.mode) 문서 유형에서 fail 을 report·disabled 로 바꾸면 그대로 반영된다.
+    요청 doc_type 이 drop_whole_document 에 있으면 drop_scope=document 인 설정을 돌려준다.
     `object.__new__` 로 __init__ 을 우회한 인스턴스에는 속성이 없으므로 꺼진 것으로 본다.
     """
     cfg = getattr(owner, ATTR, None)
     if cfg is None:
         return None
-    overrides = cfg.by_doc_type.get(_normalize_doc_type(doc_type))
-    if not overrides:
-        return cfg
-    if "checks" in overrides:
-        overrides = {**overrides, "checks": {**cfg.checks, **overrides["checks"]}}
-    return replace(cfg, **overrides)
+    if _normalize_doc_type(doc_type) in cfg.drop_whole_document:
+        return replace(cfg, drop_scope="document")
+    return cfg
 
 
 # ---------------------------------------------------------------------------
@@ -806,13 +824,23 @@ class Session:
             "근거=%s measures=%s limits=%s",
             verdict.action, self.file_name, index, page, stage, verdict.reason,
             ",".join(verdict.extra) or "-", verdict.describe(), verdict.measures, verdict.limits)
+        self._stop_document(verdict, index)
+        if verdict.action == "drop":
+            self.rejected += 1
+        return verdict
+
+    def _stop_document(self, verdict: Optional[Verdict], index) -> None:
+        """fail 판정, 또는 drop_whole_document 문서유형의 drop 판정이면 문서를 실패 처리한다."""
+        if verdict is None or verdict.action == "report":
+            return
         if verdict.action == "fail":
             raise _error(CHUNK_REJECTED,
                          f"불량 chunk 있어 문서 실패 처리: {self.file_name} "
                          f"#{index} ({verdict.reason}: {verdict.describe()})")
-        if verdict.action == "drop":
-            self.rejected += 1
-        return verdict
+        if self.cfg.drop_scope == "document":
+            raise _error(CHUNK_REJECTED,
+                         f"불량 chunk 있어 문서 전체 보류(drop_whole_document 문서유형): "
+                         f"{self.file_name} #{index} ({verdict.reason}: {verdict.describe()})")
 
     def _recheck_reported(self, text: str, origin) -> bool:
         """초기 검사에서 기록만 한 chunk 의 출력 본문을 다시 판정한다. 빼야 하면 True."""
@@ -820,10 +848,7 @@ class Session:
             return False
         verdict = judge(text, kind=origin.kind, code_like=origin.code_like,
                         prefix_len=_prefix_len(origin, text), cfg=self.cfg, headings=origin.headings)
-        if verdict is not None and verdict.action == "fail":
-            raise _error(CHUNK_REJECTED,
-                         f"불량 chunk 있어 문서 실패 처리: {self.file_name} "
-                         f"#{origin.index} ({verdict.reason}: {verdict.describe()})")
+        self._stop_document(verdict, origin.index)
         if verdict is not None and verdict.action == "drop":
             self.rejected += 1
             return True
@@ -954,7 +979,7 @@ class Session:
         """성공 응답에 싣는 요약. 판정에 걸린 청크도 빠진 메타 필드도 없으면 None."""
         if not self.records and not self.missing_fields and not self.over_length:
             return None
-        out = {"action": self.cfg.action, "count": len(self.records),
+        out = {"drop_scope": self.cfg.drop_scope, "count": len(self.records),
                "reasons": self.reason_counts(), "items": list(self._items)}
         if self.missing_fields:
             out["missing_fields"] = dict(self.missing_fields)
@@ -973,9 +998,9 @@ class Session:
             key=str)
         rate = len(self.records) / self.n_input if self.n_input else 0.0
         _log.info(
-            "[chunk_validation] %s file=%s 입력=%d 판정=%d 제외=%d 생존=%d 사유별=%s "
+            "[chunk_validation] drop_scope=%s file=%s 입력=%d 판정=%d 제외=%d 생존=%d 사유별=%s "
             "판정률=%.1f%% 전체_chunk_판정_페이지=%s",
-            self.cfg.action, self.file_name, self.n_input, len(self.records), self.rejected,
+            self.cfg.drop_scope, self.file_name, self.n_input, len(self.records), self.rejected,
             len(list(survivors)), self.reason_counts(), rate * 100, empty_pages or "-")
         if self.rejected:
             # 문서 일부만 적재되므로 info 요약과 별도로 warning 을 남긴다.

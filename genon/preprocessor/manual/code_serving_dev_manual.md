@@ -305,7 +305,7 @@ source:
 
 > `extractor`는 적지 않습니다. 설정 파일의 `source.kind`가 정합니다.
 
-- 쓰지 않을 유형은 규칙 파일을 지웁니다(`doc-types remove`). 제공 설정은 `defaults.unknown_doc_type: fail`이므로
+- 쓰지 않을 유형은 규칙 파일을 지웁니다(`doc-types remove`). 제공 설정은 `validation.checks.unknown_doc_type: fail`이므로
   등록되지 않은 `doc_type`을 요청하면 `PARSE_P002`로 요청이 실패합니다. 유형을 뺄 때는 호출부도 함께 정리하세요.
   `warn`으로 바꾸면 경고만 남기고 기본 경로로 처리합니다.
 - 유형 이름을 바꿀 때는 `doc-types rename --name <옛 이름> --to <새 이름> --activity <parse activity>`를 씁니다.
@@ -365,7 +365,7 @@ config 모두에 적용됩니다. 파싱(`/parser`) 설정은 자기 폴더(`act
 | `values`에 없는 값 | 원값 통과(fail-open), 경고만 |
 | 같은 이름 key가 얕은 곳과 깊은 곳에 모두 있음 | **얕은 쪽이 우선합니다.** 경고 없이 엉뚱한 값이 실립니다 |
 | 같은 이름의 레코드 배열이 여러 곳에 있음 | `records_at`은 최초 매칭 **1개**만 찾습니다. 나머지는 경고 없이 빠집니다. 찾은 값이 객체이면 그 안의 dict 배열과 객체 자체(바로 아래 값만 셈) 중 `alias`가 더 많이 맞는 쪽을 레코드로 씁니다(동점이면 안쪽 배열, 같은 이름의 다른 key는 합치지 않습니다) |
-| 보강 단계가 예외로 실패함 | **기본값(`error_policy: lenient`, `defaults.llm_call_failure: warn`)에서는 경고만 남기고 성공 응답을 냅니다** (아래) |
+| 보강 단계가 예외로 실패함 | **기본값(`error_policy: lenient`, `validation.checks.llm_call_failure: report`)에서는 경고만 남기고 성공 응답을 냅니다** (아래) |
 
 #### 보강 실패는 기본적으로 요청을 실패시키지 않습니다
 
@@ -383,7 +383,7 @@ config 모두에 적용됩니다. 파싱(`/parser`) 설정은 자기 폴더(`act
 | `table_description` | 표 설명 설정 충돌(텍스트 표 설명과 이미지 표 설명의 동시 활성화)과 표 설명 LLM 호출 실패 |
 | `page_description` · `guardrail` | PPT 페이지 설명 · 민감정보 분류 (LLM 호출 실패만) |
 
-parse 설정 `defaults.llm_call_failure: fail` 이면 위 단계 중 LLM·VLM 호출 실패(HTTP·연결 오류, 시간 초과·요청 deadline 초과,
+parse 설정 `validation.checks.llm_call_failure: fail` 이면 위 단계 중 LLM·VLM 호출 실패(HTTP·연결 오류, 시간 초과·요청 deadline 초과,
 응답 형식 이상, 설정이 선언한 입력 길이 초과)는 요청의 `error_policy` 와 관계없이 요청 실패가 됩니다. 요청 `strict` 도
 LLM 호출 실패에 대해서는 같은 범위로 중단하며, 요청 `lenient` 로 설정 `fail` 을 해제할 수는 없습니다. 이 설정은 LLM 을 쓰지
 않는 `doc_type_stamp` 에는 적용되지 않습니다. 빈 응답과 모델 출력 내용 이상(JSON 깨짐 등)은 두 경우 모두 중단하지 않습니다.
@@ -469,8 +469,8 @@ python parse_chunk_golden.py --check --cases my_cases.yaml --golden ~/my_golden 
 
 | 증상 | 원인 |
 |---|---|
-| `doc_type=… 에 맞는 custom_fields 등록이 없습니다` (`PARSE_P002`) | 규칙 파일 맨 위의 `doc_type:` 이 없거나 **값**의 문자열 불일치. `defaults.unknown_doc_type: warn` 이면 요청이 실패하지 않고 경고 후 필드 추출 없이 일반 문서로 파싱합니다. 안내 문구는 실제로 읽은 설정 파일을 가리킵니다 — 사본이면 `activities/parse_<접미>/config.yaml`, 사이트 완성본 실행이면 `genon/sites/<site>/activities/<slug>/config.yaml` 입니다. 그 파일을 고칩니다 |
-| 청크는 생성되지만 metadata가 비어 있음 | `unknown_doc_type: warn` 설정에서 일치하는 등록이 없어 일반 처리 경로로 처리되었거나 `alias`가 일치하지 않음 |
+| `doc_type=… 에 맞는 custom_fields 등록이 없습니다` (`PARSE_P002`) | 규칙 파일 맨 위의 `doc_type:` 이 없거나 **값**의 문자열 불일치. `validation.checks.unknown_doc_type: report` 이면 요청이 실패하지 않고 경고 후 필드 추출 없이 일반 문서로 파싱합니다. 안내 문구는 실제로 읽은 설정 파일을 가리킵니다 — 사본이면 `activities/parse_<접미>/config.yaml`, 사이트 완성본 실행이면 `genon/sites/<site>/activities/<slug>/config.yaml` 입니다. 그 파일을 고칩니다 |
+| 청크는 생성되지만 metadata가 비어 있음 | `unknown_doc_type: report` 설정에서 일치하는 등록이 없어 일반 처리 경로로 처리되었거나 `alias`가 일치하지 않음 |
 | 청크 본문의 일부가 빠져 있음 | `body.fields`에 어디서도 만들어지지 않는 필드가 있습니다 |
 | 특정 필드만 계속 `null` | `llm`의 `out` 이름과 프롬프트가 내놓는 JSON 키가 다릅니다. `kind: html` 이면 선택자가 안 걸린 것 |
 | 모든 레코드가 제외됨 | `skipped N/N records (missing required)` 경고 확인. records에서 입력 데이터 표기가 `alias`와 달라 `require` 필드가 null이 된 경우입니다 |
@@ -480,7 +480,7 @@ python parse_chunk_golden.py --check --cases my_cases.yaml --golden ~/my_golden 
 | `… custom_fields config 없음: …` | `config_file`은 **프로세서 config와 같은 폴더** 기준. 파일명만 적으세요 |
 | `등록되지 않은 transforms 변환기: …` | 기본 제공 11종과 `tb.register_transform`으로 등록한 것만 쓸 수 있습니다([2.6](#26-설정에서-이름으로-불러-쓰는-세-가지-확장-지점)) |
 | `… 에 쓸 수 없는 인자입니다: …` | 변환기 인자 이름의 오타입니다. 메시지의 `쓸 수 있는 인자` 목록과 대조합니다. `html_renderer`는 실행 시 자동으로 주입되므로 설정에 적지 않습니다 |
-| 필드는 안 붙는데 `doc_type`만 모든 청크에 붙음 | `unknown_doc_type: warn` 설정에서 매칭되는 등록이 없는 상태. 스탬프는 매칭 여부와 무관하게 동작합니다 |
+| 필드는 안 붙는데 `doc_type`만 모든 청크에 붙음 | `unknown_doc_type: report` 설정에서 매칭되는 등록이 없는 상태. 스탬프는 매칭 여부와 무관하게 동작합니다 |
 | csv/xlsx인데 `doc_type`도 안 붙음 | 매핑 없는 일반 tabular 경로인지 확인합니다. 매핑된 행 경로와 Docling 문서 경로는 별도로 확인합니다 |
 
 **설정만으로 처리할 수 없는 경우** 입력 데이터 구조가 예상과 다른 것입니다. 레코드가 한 겹 더 묶여 있다, 목록과 상세가
@@ -554,7 +554,7 @@ python parse_chunk_golden.py --check --cases my_cases.yaml --golden ~/my_golden 
     }
 ```
 
-표에 적는 `doc_type`도 [1.5](#15-④-doc_type-을-등록합니다)의 custom_fields 등록이 있어야 합니다. 제공 설정(`defaults.unknown_doc_type: fail`)에서는
+표에 적는 `doc_type`도 [1.5](#15-④-doc_type-을-등록합니다)의 custom_fields 등록이 있어야 합니다. 제공 설정(`validation.checks.unknown_doc_type: fail`)에서는
 등록이 없으면 파서 요청이 이 표를 적용하기 전에 실패합니다(`PARSE_P002`). 등록 없이 기본 경로로 처리하려면 `warn`으로 둡니다.
 
 키는 설정 파일 경로(점 표기)로 씁니다. 같은 뜻의 요청 파라미터 이름(괄호)으로 써도 같게
@@ -654,8 +654,8 @@ python parse_chunk_golden.py --check --cases my_cases.yaml --golden ~/my_golden 
 입력 데이터는 `genon/preprocessor/sample_files/drill/`에 있습니다. 기준 입력 데이터는
 `source.records_at: eventList`로 레코드를 찾고, 각 필드는 `alias`로 레코드 안에서 이름을 찾습니다.
 
-예제의 `monimo_event`는 이 구조를 쓰는 records형 등록의 예이며, 표준 `resource/`에는 등록되어 있지 않습니다(표준에는 등록된 문서유형이 없습니다).
-제공 설정(`defaults.unknown_doc_type: fail`)에서는 등록 없이 이 `doc_type`으로 요청하면 `PARSE_P002`로 실패하므로, 그대로 재현하려면
+예제의 `event_ifp`는 이 구조를 쓰는 records형 등록의 예이며, 표준 `resource/`에는 등록되어 있지 않습니다(표준에는 등록된 문서유형이 없습니다).
+제공 설정(`validation.checks.unknown_doc_type: fail`)에서는 등록 없이 이 `doc_type`으로 요청하면 `PARSE_P002`로 실패하므로, 그대로 재현하려면
 같은 구조의 records형 설정을 [1.5](#15-④-doc_type-을-등록합니다)처럼 등록하고 예제의 `doc_type` 값을 그 이름으로 바꿉니다.
 
 변형 ① 관계사별로 한 겹 더 묶여 온다
@@ -675,7 +675,7 @@ python parse_chunk_golden.py --check --cases my_cases.yaml --golden ~/my_golden 
 
 ```python
     def edit_input(self, ext, doc_type, data, work_dir=None, **kwargs):
-        if (ext == ".json" and doc_type == "monimo_event"
+        if (ext == ".json" and doc_type == "event_ifp"
                 and isinstance(data, dict) and "companyList" in data):
             return {"eventList": [
                 {**event, "mnmFncoCd": company.get("mnmFncoCd")}
@@ -700,7 +700,7 @@ python parse_chunk_golden.py --check --cases my_cases.yaml --golden ~/my_golden 
 청크 본문이 제목만 남습니다. `alias`는 레코드 안에서만 찾고 `detailList`는 그 밖입니다.
 
 ```python
-        if (ext == ".json" and doc_type == "monimo_event"
+        if (ext == ".json" and doc_type == "event_ifp"
                 and isinstance(data, dict) and "detailList" in data):
             detail = {d.get("cmpId"): d for d in data["detailList"]}
             return {**data, "eventList": [
@@ -790,7 +790,7 @@ python parse_chunk_golden.py --check --cases my_cases.yaml --golden ~/my_golden 
     )
 
     def edit_input(self, ext, doc_type, data, work_dir=None, **kwargs):
-        if ext == ".xml" and doc_type == "monimo_event":
+        if ext == ".xml" and doc_type == "event_ifp":
             events = [{c.tag: c.text for c in ev}
                       for ev in ET.parse(data).getroot().find("eventList")]
             out = os.path.join(work_dir, "converted.json")
@@ -806,7 +806,7 @@ python parse_chunk_golden.py --check --cases my_cases.yaml --golden ~/my_golden 
 ```
 
 위 예제는 파일 상단에 `import xml.etree.ElementTree as ET`, `import os`, `import json`, `import csv`가 필요합니다.
-`ROUTES`와 `edit_input`은 기존 클래스의 해당 정의에 반영하고, 중복 정의하지 않습니다. 예제의 `monimo_event`도 2.4와 같이 등록된 `doc_type`으로 바꿔 읽습니다.
+`ROUTES`와 `edit_input`은 기존 클래스의 해당 정의에 반영하고, 중복 정의하지 않습니다. 예제의 `event_ifp`도 2.4와 같이 등록된 `doc_type`으로 바꿔 읽습니다.
 **먼저 `ROUTES`에 등록한 다음 시험하세요.** 등록 전에는 캐치올이 받아 목표필드가 빈 청크 1개만 나옵니다.
 
 > **새 확장자를 표·JSON 라우트에 붙이면 `edit_input`이 한 요청에서 두 번 호출됩니다.** 처음은
@@ -1579,18 +1579,19 @@ grep -rnE --exclude-dir=templates "<[A-Z0-9_]+>" genon/preprocessor/resource/ | 
 | `chunking.text_cleanup` | 〃 | 코드 기본 `off`; 제공 YAML은 chunking `mode: safe`와 규칙 지정, intelligent·convert `off` | `off` / `safe` 또는 `{mode, rules}` | 문자 정규화와 선택적 정규식 정제. 실제 설정 파일의 값을 확인합니다. 정규식 규칙은 기동 시 컴파일되어 오타가 바로 드러납니다 |
 | `chunking.short_chunk_size` | chunking | `0` | 0 이상 정수 | 문서형 청크 중 본문이 이 값보다 짧은 청크를 병합합니다. 문서유형별 값은 `body.merge_short`에 적습니다. 우선순위는 요청 값 > `body.merge_short` > 이 설정입니다. 바꾸면 재색인이 필요합니다 |
 | `chunking.table_as_chunk` | chunking · intelligent · convert | chunking `false`(코드 기본 `true`) · 나머지 `true` | `true` / `false` | `true`면 표를 본문과 섞지 않고 독자 청크로 만듭니다. 요청 파라미터로도 바꿀 수 있습니다 |
-| `chunking.validation` | chunking | `enable: true`, `action: drop` | `action`: `drop` / `report` | 이상 청크 검증. `drop`은 본문 품질 판정에 걸린 청크를 적재에서 빼고, `report`는 기록만 합니다. 메타 필드 누락·글자 수 상한 초과는 어느 쪽이든 기록만 합니다. 요청 파라미터로는 바꿀 수 없습니다 |
+| `validation.checks` | chunking | 기본 검사 5개(`blank`·`no_content`·`broken_chars`·`repetition`·`min_chars`) `drop` | 검사별 `disabled` / `report` / `drop` / `fail` | 이상 청크 검증. `drop`은 본문 품질 판정에 걸린 청크를 적재에서 빼고, `report`는 기록만 합니다. 메타 필드 누락·글자 수 상한 초과는 어느 쪽이든 기록만 합니다. 요청 파라미터로는 바꿀 수 없습니다 |
 | `chunking.chunker_type` | **attachment 전용** | `recursive` | `recursive` / `hybrid` | attachment의 청킹 레버는 `chunk_mode`가 아니라 이것 |
 | `enrichment` 각 항목의 `enable` | parser · intelligent · convert | 항목별 상이. parser 제공 설정은 `table_text_description`과 `custom_fields`만 켜져 있습니다 | `true` / `false` | LLM 호출 비용과 시간을 줄일 때 |
 | `formats.xlsx.processing_mode` | 〃 | parser=`tabular`, 나머지=`docling` | `tabular` / `docling` | 엑셀을 표로 다룰지 문서로 다룰지 |
 | `pdf_pipeline.device` | 〃 | `auto` | `auto` / `cpu` / `cuda` / `mps` | GPU 없는 인스턴스에서 `cpu`로 고정할 때 |
 | `enrichment`의 `table_text_description.rag` | parser | `retrieval_context_max_chars: 200`, `key_fact_limit: 2`, `search_terms: 0` | 정수 | 표당 LLM 산출량. 늘리면 배치가 작아져 호출 수가 늘어납니다 |
 | `enrichment`의 `table_text_description.skip` | parser | `single_value_table: true`, `nested_table: true`, `duplicate_table: false`, `self_describing_table: false`, `long_text_table: 0` | 각 키 `true` / `false`, `long_text_table`은 문자 수. `skip: false`는 다섯 개를 모두 끕니다 | LLM에 보내지 않을 표의 종류. 문서유형 YAML의 `table_text_description.skip`과 키 단위로 합쳐집니다 |
-| `defaults.unknown_doc_type` | parser | `fail` (코드 기본 `warn`) | `fail` / `warn` | 요청 `doc_type`에 맞는 custom_fields 등록이 없을 때 요청을 실패시킬지(`PARSE_P002`), 경고 후 기본 경로로 처리할지 |
-| `defaults.llm_call_failure` | parser | `warn` | `warn` / `fail` | LLM·VLM 호출이 실패했을 때 경고 후 그 결과 없이 계속할지, 첫 실패에서 문서 처리를 중단할지(`PARSE_S001`·`S101`·`S102`·`S201`·`P001`). 요청 `error_policy: lenient` 로 `fail` 을 해제할 수 없습니다 |
+| `validation.checks.unknown_doc_type` | parser | `fail` (코드 기본 `report`) | `fail` / `report` | 요청 `doc_type`에 맞는 custom_fields 등록이 없을 때 요청을 실패시킬지(`PARSE_P002`), 경고 후 기본 경로로 처리할지 |
+| `validation.checks.llm_call_failure` | parser | `report` | `report` / `fail` | LLM·VLM 호출이 실패했을 때 경고 후 그 결과 없이 계속할지, 첫 실패에서 문서 처리를 중단할지(`PARSE_S001`·`S101`·`S102`·`S201`·`P001`). 요청 `error_policy: lenient` 로 `fail` 을 해제할 수 없습니다 |
 | `formats.extension_aliases` | parser | `.parsed` → `.md`, `.dtms` → `.json` | 확장자 매핑 | 내용은 지원 형식인데 확장자만 다른 입력을 처리할 때 |
 | `formats.html.flatten` | parser | `auto` | `auto` / `always` / `off` | HTML 전처리. `auto`는 구조적 결함이 감지될 때만 적용합니다 |
-| `defaults.log_level` | 전부 | `4` | `5`=DEBUG ~ `1`=CRITICAL, `0`=NOLOG | 디버깅할 때 `5` |
+| `common.log_level` | parser·chunker | `4` | `5`=DEBUG ~ `1`=CRITICAL, `0`=NOLOG | 디버깅할 때 `5` |
+| `defaults.log_level` | intelligent·convert·attachment | `4` | `5`=DEBUG ~ `1`=CRITICAL, `0`=NOLOG | 디버깅할 때 `5` |
 
 > `layout_model_type` 선택 기준 — 무거운 레이아웃·표 구조 분석을 어디서 돌릴지의 선택입니다.
 >
@@ -1633,18 +1634,18 @@ curl --location "${GW}/parser" \
 | attachment | `chunker_type`, `chunk_size`, `chunk_overlap`, `use_pdf_sdk`, `use_hwp_sdk` |
 | **공통** | `llm_cache`, `interim_root`, `workflow_id`, `run_id`, `error_policy`(`strict`/`lenient`), `request_deadline`(초), `guardrail_call` |
 
-`/parser`·`/chunker`의 로그 레벨은 기동 시 `defaults.log_level`로 정해지며 요청 파라미터로 바꿀 수 없습니다. 단독 실행은 `--log-level`을 사용합니다.
+`/parser`·`/chunker`의 로그 레벨은 기동 시 `common.log_level`로 정해지며 요청 파라미터로 바꿀 수 없습니다. 단독 실행은 `--log-level`을 사용합니다.
 
 0/1 플래그 형태의 키는 `0`/`1` 또는 `true`/`false` 둘 다 받습니다. 공통 키의 의미는
 `code_serving.md`에 상세히 있습니다.
 
 `table_desc`는 이미지 표 설명, `table_text_desc`는 텍스트 표 설명의 스위치입니다. `/parser` 제공 설정에서 켜져 있는 것은 텍스트 표 설명이므로,
-표 설명 LLM 호출을 요청별로 끄려면 `table_text_desc: 0`을 사용합니다. 제공 설정(`defaults.unknown_doc_type: fail`)에서는
+표 설명 LLM 호출을 요청별로 끄려면 `table_text_desc: 0`을 사용합니다. 제공 설정(`validation.checks.unknown_doc_type: fail`)에서는
 파서 요청의 `doc_type`이 오타로 등록과 일치하지 않으면 요청이 실패합니다(`PARSE_P002`).
 
 | 공통 키 | 값 | 하는 일 |
 |---|---|---|
-| `error_policy` | `strict` / `lenient` | **기본 `lenient`.** 보강 단계(`custom_fields` · `doc_summary` · `image_description` · `metadata` · `doc_type_stamp`)에서 상위 오류 처리로 전달된 예외를 `strict`는 요청 실패로 올리고, `lenient`는 경고 후 계속합니다. 추출기 내부에서 처리된 예외·빈 결과까지 검출하지는 않으므로 필수 결과값을 별도로 검사합니다. 훅이 던진 예외와 파싱 실패에는 적용되지 않으며 `workflow_id` 없이도 항상 적용됩니다. 표 설명은 예외입니다. 런타임 실패 중 LLM 호출 실패는 `strict`에서 요청 실패가 되고, 그 밖의 실패는 건너뜁니다. 사이트가 상시로 LLM 호출 실패에서 중단하려면 parse 설정 `defaults.llm_call_failure: fail` 을 씁니다(요청 `lenient` 로 해제 불가) |
+| `error_policy` | `strict` / `lenient` | **기본 `lenient`.** 보강 단계(`custom_fields` · `doc_summary` · `image_description` · `metadata` · `doc_type_stamp`)에서 상위 오류 처리로 전달된 예외를 `strict`는 요청 실패로 올리고, `lenient`는 경고 후 계속합니다. 추출기 내부에서 처리된 예외·빈 결과까지 검출하지는 않으므로 필수 결과값을 별도로 검사합니다. 훅이 던진 예외와 파싱 실패에는 적용되지 않으며 `workflow_id` 없이도 항상 적용됩니다. 표 설명은 예외입니다. 런타임 실패 중 LLM 호출 실패는 `strict`에서 요청 실패가 되고, 그 밖의 실패는 건너뜁니다. 사이트가 상시로 LLM 호출 실패에서 중단하려면 parse 설정 `validation.checks.llm_call_failure: fail` 을 씁니다(요청 `lenient` 로 해제 불가) |
 | `llm_cache` | `0` / `1` | 같은 입력에 대한 LLM 응답을 재사용합니다. **`workflow_id`가 함께 있을 때만 켜집니다** — 캐시 디렉터리를 `<interim_root>/<workflow_id>/<run_id 또는 default>/llm_cache`로 잡기 때문입니다. `workflow_id` 없이 `llm_cache: 1`만 주면 경고 없이 캐시가 꺼진 채 처리됩니다 |
 | `request_deadline` | 양수 초 | HTTP 처리 래퍼가 요청 전체에 제한 시간을 겁니다. 초과하면 `error_kind: timeout`으로 끊습니다. 생략·0 이하·숫자 변환 불가는 제한을 걸지 않으며, 처리기 단독 실행에는 이 래퍼가 없습니다 |
 
@@ -1750,7 +1751,7 @@ enrichment:
 { "code": 0, "errMsg": "success", "data": { } }
 ```
 
-- 이상 청크 검증에 걸린 청크나 메타 필드 누락·글자 수 상한 초과가 있으면 성공 응답 최상위에 `chunk_validation` 요약이 붙습니다. 기본 설정(`chunking.validation.action: drop`)에서 `data`에서 빠지는 것은 본문 품질 판정에 걸린 청크뿐입니다. 메타 필드 누락(`missing_fields`)과 글자 수 상한 초과(`max_length`)는 요약에만 기록되며 해당 청크는 유지됩니다.
+- 이상 청크 검증에 걸린 청크나 메타 필드 누락·글자 수 상한 초과가 있으면 성공 응답 최상위에 `chunk_validation` 요약이 붙습니다. 기본 설정(`validation.checks` 의 기본 검사 5개 `drop`)에서 `data`에서 빠지는 것은 본문 품질 판정에 걸린 청크뿐입니다. 메타 필드 누락(`missing_fields`)과 글자 수 상한 초과(`max_length`)는 요약에만 기록되며 해당 청크는 유지됩니다.
 - 애플리케이션이 처리한 성공·실패는 요청 형식 오류(`COMMON_P002`)를 포함해 HTTP 200으로 반환되며 `code: 0`이 성공입니다. 네트워크·게이트웨이 오류는 비-200일 수 있으므로 HTTP 상태와 JSON 본문을 모두 검사하세요.
 - 실패 응답에는 `error_code`, `error_type`, `stage`, `error_kind`, `tag`, `file_path`, `traceback`이
   실립니다(`stage`·`error_kind`는 값이 있을 때만). `error_type`은 예외 클래스명이고, 예외 생성자에
@@ -1760,7 +1761,7 @@ enrichment:
   실립니다. 코드표는 `custom_fields_exceptions.md` 의 "사유 코드" 절을 참조하세요.
 - 처리기가 `GenosServiceException`으로 던진 오류는 `error_code`가 보존됩니다. 그 외 예외는
   타입에 따라 `INPUT_ERROR` / `TIMEOUT_ERROR` / `INTERNAL_ERROR`로 자동 분류됩니다.
-- core가 넣는 `stage` 값은 `custom_fields` · `doc_summary` · `image_description` · `metadata` · `doc_type_stamp` · `table_description` · `page_description` · `guardrail`(보강 단계의 상위 오류 처리로 전달된 예외, `error_policy: strict` 또는 parse 설정 `defaults.llm_call_failure: fail`일 때)와 `enrichment`(문서 보강 LLM 호출 오류, 정책과 무관), `chunk_validation`(이상 청크 검증 실패, 정책과 무관), `request`(요청 제한 시간 초과)입니다. 행 메타데이터의 청킹 중 타입 검증 실패와 파서의 설정·매핑 오류도 정책과 무관하게 `stage: custom_fields`로 반환됩니다. 훅에서 직접 지정한 값은 그대로 나갑니다.
+- core가 넣는 `stage` 값은 `custom_fields` · `doc_summary` · `image_description` · `metadata` · `doc_type_stamp` · `table_description` · `page_description` · `guardrail`(보강 단계의 상위 오류 처리로 전달된 예외, `error_policy: strict` 또는 parse 설정 `validation.checks.llm_call_failure: fail`일 때)와 `enrichment`(문서 보강 LLM 호출 오류, 정책과 무관), `chunk_validation`(이상 청크 검증 실패, 정책과 무관), `request`(요청 제한 시간 초과)입니다. 행 메타데이터의 청킹 중 타입 검증 실패와 파서의 설정·매핑 오류도 정책과 무관하게 `stage: custom_fields`로 반환됩니다. 훅에서 직접 지정한 값은 그대로 나갑니다.
 - 요청 `params.request_deadline`(초)을 주면 요청 전체에 상한이 걸립니다.
 
 **응답이 예상과 다를 때**
@@ -1772,7 +1773,7 @@ enrichment:
 | 청크가 1개만 나옴 | 요소형 입력에 `chunk_size: 0`이 전달됨 | `chunk_size`를 충분히 큰 양수로 |
 | 청크가 합쳐지지 않음 | `chunk_size: 0`은 병합을 끄는 값 | `0` 대신 큰 값과 `chunk_mode: section_merge` |
 | `code:1` + 연결 오류 | 모델 서빙 주소나 키가 실행 환경과 안 맞음 | [3.6](#36-모델-서빙-연결-설정) · [5.2](#52-설정이-필요한-값-플레이스홀더) |
-| 청크 수가 예상보다 적음 | 이상 청크 검증(`action: drop`)에서 제외됨 | 응답 최상위 `chunk_validation`과 로그의 `[chunk_validation]` |
+| 청크 수가 예상보다 적음 | 이상 청크 검증(`drop`)에서 제외됨 | 응답 최상위 `chunk_validation`과 로그의 `[chunk_validation]` |
 
 ### 6.5 수정 전 확인할 코드 중복 범위
 

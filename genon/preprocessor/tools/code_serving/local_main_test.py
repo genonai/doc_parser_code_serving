@@ -8,7 +8,7 @@
 프로세서 5종과 라우팅·예외 핸들러를 전부 실제로 태운다.
 
     ./local_main_test.py                                   # 기본 xlsx 로 파서→청커
-    ./local_main_test.py --file sample_files/drill/x1_junk_header.xlsx --doc-type menu
+    ./local_main_test.py --file sample_files/drill/x1_junk_header.xlsx --doc-type menu_ifp
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ def main() -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--file", default="genon/preprocessor/sample_files/monimo/monimo_menu_sample.xlsx",
                     help="파싱할 원천(저장소 루트 기준 상대경로 또는 절대경로)")
-    ap.add_argument("--doc-type", default="menu")
+    ap.add_argument("--doc-type", default="menu_ifp")
     ap.add_argument("--out-dir", default=None)
     args = ap.parse_args()
 

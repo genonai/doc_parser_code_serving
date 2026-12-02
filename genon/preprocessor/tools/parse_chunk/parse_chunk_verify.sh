@@ -8,7 +8,7 @@
 #
 # 사용:
 #   ./parse_chunk_verify.sh                  # 전체
-#   ./parse_chunk_verify.sh --only faq menu  # 일부 doc_type 만
+#   ./parse_chunk_verify.sh --only faq_ifp menu_ifp  # 일부 doc_type 만
 #   ./parse_chunk_verify.sh --keep --out ./result_verify
 set -euo pipefail
 

@@ -925,7 +925,7 @@ async def test_edit_chunk_drop_moves_the_once_prefix_to_the_first_survivor():
 
 
 # ---------------------------------------------------------------------------
-# 이상 청크 검증(chunking.validation) — 코어 연결
+# 이상 청크 검증(최상단 validation) — 코어 연결
 #
 # 판정 기준은 test_chunk_quality_unit.py 가, 설정 해석은 같은 파일의 config_from_cfg 표가
 # 다룬다. 여기서는 청크 반복문·훅·순번과의 연결만 본다.
@@ -943,10 +943,11 @@ def _quality_doc(*bodies) -> dict:
     return doc.model_dump(mode="json")
 
 
-def _validating(proc, action="drop", **values):
+def _validating(proc, mode="drop", checks=None, **values):
     # yaml 로 기동하지 않고 해석 결과를 바로 싣는다. 설정 해석(config_from_cfg)은 따로 검증한다.
-    proc._chunk_validation = cq.config_from_cfg(
-        {"validation": {"enable": True, "action": action, **values}})
+    # 기본 검사 5개를 mode 로 켜고 checks 로 검사별 값을 덮어쓴다.
+    proc._chunk_validation = cq.config_from_cfg({"validation": {
+        "checks": {**dict.fromkeys(cq.BASIC_REASONS, mode), **(checks or {})}, **values}})
     return proc
 
 
@@ -981,8 +982,8 @@ async def test_validation_drops_bad_chunks_and_renumbers(caplog):
     # 마스킹을 거친 본문이다. 요약 표기는 test_session_summary 가 다룬다.
     summary = request.state.chunk_validation
     body = ("처리 중 *** 발생했습니다. " * 30).strip()
-    assert (summary["action"], summary["count"], summary["reasons"], summary["items"]) == (
-        "drop", 2, {"repetition": 2}, [
+    assert (summary["drop_scope"], summary["count"], summary["reasons"], summary["items"]) == (
+        "chunk", 2, {"repetition": 2}, [
             {"index": i, "reason": "repetition", "message": "같은 내용이 반복됨(같은 문구 29회)",
              "preview": f"섹션 {i + 1}\n{body}"[:cq.PREVIEW_MAX_CHARS], "section": [f"섹션 {i + 1}"]}
             for i in (0, 2)])
@@ -1049,18 +1050,21 @@ async def test_validation_final_check_covers_hook_output(hook):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("values,bad,code,reason_code", [
     ({}, _BAD, "CHUNK_ALL_REJECTED", "CHUNK_D002"),
-    ({"action": "fail"}, _BAD, "CHUNK_REJECTED", "CHUNK_D003"),
-    # checks 에 fail 로 적은 검사는 action: report 에서도 문서 실패다(#767).
-    ({"action": "report", "checks": {"char_stutter": "fail"}},
+    ({"mode": "fail"}, _BAD, "CHUNK_REJECTED", "CHUNK_D003"),
+    # checks 에 fail 로 적은 검사는 나머지가 report 여도 문서 실패다(#767).
+    ({"mode": "report", "checks": {"char_stutter": "fail"}},
      "무무무무배배배배 안내", "CHUNK_REJECTED", "CHUNK_D003"),
+    # 요청 doc_type 이 drop_whole_document 에 있으면 drop 판정 하나로 문서 실패다.
+    ({"drop_whole_document": ["product_slf"]}, _BAD, "CHUNK_REJECTED", "CHUNK_D003"),
 ])
 async def test_validation_fails_document(values, bad, code, reason_code):
-    """전부 제외되면 문서 실패, action·checks 가 fail 이면 불량 청크 하나로 문서 실패."""
+    """전부 제외되면 문서 실패, fail 검사나 drop_whole_document 문서유형이면 불량 청크 하나로 문서 실패."""
     cf = pytest.importorskip("facade.chunking_processor")
     document = _quality_doc(bad, bad) if not values else _quality_doc(_GOOD, bad)
 
     with pytest.raises(cf.GenosServiceException) as exc:
-        await _validating(cf.DocumentProcessor(), **values)(None, "", document=document)
+        await _validating(cf.DocumentProcessor(), **values)(
+            None, "", document=document, doc_type="product_slf")
 
     assert exc.value.error_msg.startswith(code) and exc.value.error_type == "permanent"
     assert exc.value.reason_code == reason_code
@@ -1119,7 +1123,7 @@ async def test_lost_row_meta_is_reported_on_final_output(hook, expected):
     ]
     request = tb.mock_request()
 
-    await _validating(_P(), action="report")(request, "", document={"elements": elements})
+    await _validating(_P(), mode="report")(request, "", document={"elements": elements})
 
     summary = request.state.chunk_validation or {}
     assert summary.get("missing_fields") == expected
@@ -1138,7 +1142,8 @@ async def test_over_length_chunk_is_reported_not_dropped():
                  "metadata": {"QUESTION": question}}]
     request = tb.mock_request()
 
-    vectors = await _validating(cf.DocumentProcessor(), max_chars=10)(
+    vectors = await _validating(cf.DocumentProcessor(), checks={"max_chars": "report"},
+                                limits={"max_chars": {"count": 10}})(
         request, "", document={"elements": elements})
 
     assert len(vectors) == 1
@@ -1161,7 +1166,7 @@ async def test_validation_judge_error(monkeypatch, action):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(cq, "judge", _boom)
-    proc = _validating(cf.DocumentProcessor(), action=action)
+    proc = _validating(cf.DocumentProcessor(), mode=action)
     if action == "drop":
         with pytest.raises(cf.GenosServiceException, match="CHUNK_VALIDATION_ERROR"):
             await proc(None, "", document=_quality_doc(_GOOD))
@@ -1171,11 +1176,11 @@ async def test_validation_judge_error(monkeypatch, action):
 
 @pytest.mark.asyncio
 async def test_validation_report_check_keeps_chunk_in_fail_mode():
-    """#775: checks 에 report 로 적은 검사로만 걸린 chunk 는 action: fail 에서도 남기고 요약에만 기록한다."""
+    """#775: report 로 적은 검사로만 걸린 chunk 는 나머지 검사가 fail 이어도 남기고 요약에만 기록한다."""
     cf = pytest.importorskip("facade.chunking_processor")
     tb = pytest.importorskip("processing.core.toolbox")
     request = tb.mock_request()
-    proc = _validating(cf.DocumentProcessor(), action="fail", checks={"foreign_script": "report"})
+    proc = _validating(cf.DocumentProcessor(), mode="fail", checks={"foreign_script": "report"})
 
     vectors = await proc(request, "", document=_quality_doc(_GOOD, "보장성保问题是란 무엇인가"))
 
@@ -1190,7 +1195,7 @@ async def test_validation_report_mode_keeps_all_and_logs(caplog):
     cf = pytest.importorskip("facade.chunking_processor")
 
     with caplog.at_level(logging.INFO):
-        vectors = await _validating(cf.DocumentProcessor(), action="report")(
+        vectors = await _validating(cf.DocumentProcessor(), mode="report")(
             None, "/data/q.pdf", document=_quality_doc(_GOOD, _BAD))
 
     assert len(vectors) == 2
@@ -1232,7 +1237,7 @@ def _emptying_edit_input(cf):
 def _chunk_rule_drops_all(cf):
     tn = pytest.importorskip("processing.chunking.text_norm")
     proc = cf.DocumentProcessor()
-    proc._text_cleanup_rules = tn.rules_from_cfg({"text_cleanup": {"rules": [{"chunk": "."}]}})
+    proc._text_cleanup_rules = tn.rules_from_cfg({"text_cleanup": {"rules": {"drop_all": {"chunk": "."}}}})
     return proc
 
 
@@ -1289,16 +1294,16 @@ async def test_all_rows_filtered_out_is_empty_result(tmp_path, caplog):
     from genon.preprocessor.processing.enrichment.tabular_custom_fields import TabularCustomFieldsMapper
 
     preprocessor = Path(__file__).resolve().parents[2]
-    site_cfg = preprocessor / "../sites/monimo/activities/parse/custom_field_menu.yaml"
-    (tmp_path / "custom_field_menu.yaml").write_text(
+    site_cfg = preprocessor / "../sites/monimo/activities/parse/custom_field_menu_ifp.yaml"
+    (tmp_path / "custom_field_menu_ifp.yaml").write_text(
         site_cfg.read_text(encoding="utf-8") + "filter:\n  - field: GROUP_C\n    in: [SSS]\n",
         encoding="utf-8")
-    mapper = TabularCustomFieldsMapper(config_file="custom_field_menu.yaml", resource_path=str(tmp_path),
-                                       doc_type="menu", extractor="tabular_mapping")
+    mapper = TabularCustomFieldsMapper(config_file="custom_field_menu_ifp.yaml", resource_path=str(tmp_path),
+                                       doc_type="menu_ifp", extractor="tabular_mapping")
     src = preprocessor / "sample_files/monimo/monimo_menu_sample.xlsx"
     parser = object.__new__(ParserCore)
     parser._xlsx_cfg = {"header_row": 0, "multi_table": False}  # __init__ 을 거치지 않아 기본값을 채운다.
-    parsed = await parser._parse_tabular_records(str(src), [mapper], "menu")
+    parsed = await parser._parse_tabular_records(str(src), [mapper], "menu_ifp")
 
     with caplog.at_level(logging.WARNING):
         vectors = await cf.DocumentProcessor()(None, "", document=parsed)

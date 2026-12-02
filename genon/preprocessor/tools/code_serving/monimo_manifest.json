@@ -1,72 +1,72 @@
 [
  {
-  "name": "menu__monimo_menu_sample",
+  "name": "menu_ifp__monimo_menu_sample",
   "file": "monimo/monimo_menu_sample.xlsx",
   "params": {
-   "doc_type": "menu"
+   "doc_type": "menu_ifp"
   }
  },
  {
-  "name": "term__monimo_term_sample",
+  "name": "term_ifp__monimo_term_sample",
   "file": "monimo/monimo_term_sample.xlsx",
   "params": {
-   "doc_type": "term"
+   "doc_type": "term_ifp"
   }
  },
  {
-  "name": "term__monimo_term_duplicate_rows_sample",
+  "name": "term_ifp__monimo_term_duplicate_rows_sample",
   "file": "monimo/monimo_term_duplicate_rows_sample.xlsx",
   "params": {
-   "doc_type": "term"
+   "doc_type": "term_ifp"
   }
  },
  {
-  "name": "faq__monimo_faq_json_sample",
+  "name": "faq_ifp__monimo_faq_json_sample",
   "file": "monimo/monimo_faq_json_sample.json",
   "params": {
-   "doc_type": "faq"
+   "doc_type": "faq_ifp"
   }
  },
  {
-  "name": "monimo_event__monimo_event_sample",
+  "name": "event_ifp__monimo_event_sample",
   "file": "json/monimo_event_sample.json",
   "params": {
-   "doc_type": "monimo_event"
+   "doc_type": "event_ifp"
   }
  },
  {
-  "name": "monimo_event__monimo_event_real_sample",
+  "name": "event_ifp__monimo_event_real_sample",
   "file": "monimo/monimo_event_real_sample.json",
   "params": {
-   "doc_type": "monimo_event"
+   "doc_type": "event_ifp"
   }
  },
  {
-  "name": "monimo_event__monimo_event_table_sample",
+  "name": "event_ifp__monimo_event_table_sample",
   "file": "monimo/monimo_event_table_sample.json",
   "params": {
-   "doc_type": "monimo_event"
+   "doc_type": "event_ifp"
   }
  },
  {
-  "name": "monimo_event__monimo_event_title_sample",
+  "name": "event_ifp__monimo_event_title_sample",
   "file": "monimo/monimo_event_title_sample.json",
   "params": {
-   "doc_type": "monimo_event"
+   "doc_type": "event_ifp"
   }
  },
  {
-  "name": "monimo_news__monimo_news_sample",
+  "name": "news_ifp__monimo_news_sample",
   "file": "monimo/monimo_news_sample.json",
   "params": {
-   "doc_type": "monimo_news"
+   "doc_type": "news_ifp"
   }
  },
  {
-  "name": "monimo_news__TD00008415_d_5199.html",
+  "name": "news_ifp__TD00008415_d_5199.html",
   "file": "monimo/TD00008415_d_5199.html.json",
   "params": {
-   "doc_type": "monimo_news"
+   "doc_type": "news_ifp"
   }
  },
  {
@@ -196,24 +196,24 @@
   }
  },
  {
-  "name": "stock_insight__monimo_stock_insight_sample",
-  "file": "monimo/monimo_stock_insight_sample.txt",
+  "name": "chartview_sss__monimo_chartview_sss_sample",
+  "file": "monimo/monimo_chartview_sss_sample.txt",
   "params": {
-   "doc_type": "stock_insight"
+   "doc_type": "chartview_sss"
   }
  },
  {
-  "name": "stock_insight__monimo_stock_insight_split_sample",
-  "file": "monimo/monimo_stock_insight_split_sample.txt",
+  "name": "chartview_sss__monimo_chartview_sss_split_sample",
+  "file": "monimo/monimo_chartview_sss_split_sample.txt",
   "params": {
-   "doc_type": "stock_insight"
+   "doc_type": "chartview_sss"
   }
  },
  {
-  "name": "faq__monimo_faq_quality_sample",
+  "name": "faq_ifp__monimo_faq_quality_sample",
   "file": "monimo/monimo_faq_quality_sample.json",
   "params": {
-   "doc_type": "faq"
+   "doc_type": "faq_ifp"
   }
  },
  {

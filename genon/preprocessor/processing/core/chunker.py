@@ -398,11 +398,7 @@ class ChunkerCore:
         cfg = _load_config(config_path)
         self._config_dir = Path(config_path).resolve().parent
 
-        defaults_cfg = _as_dict(cfg.get("defaults"))
-        log_level = _parse_optional_int(defaults_cfg.get("log_level"), "defaults.log_level")
-        if log_level is None:
-            log_level = 4
-        self._log_level = log_level
+        self._log_level = cp.resolve_log_level(cfg)
         self.setup_logging(self._log_level)   # 프로세스에 한 번(#481 F-C)
 
         # layout 은 아래 page_batch_size 전역 설정에만 쓴다(청킹은 docling 파싱을 하지 않는다).
@@ -460,9 +456,9 @@ class ChunkerCore:
         # 사이트별 노이즈 삭제 규칙(text_cleanup.rules). 기동 시 정규식을 컴파일해
         # 잘못된 설정을 요청 전에 드러낸다. 규칙이 없으면 빈 튜플이라 무비용이다.
         self._text_cleanup_rules = tn.rules_from_cfg(chunking_cfg)
-        # 이상 청크 검증(chunking.validation). text_cleanup 과 독립이며 요청 파라미터로 바꿀 수
-        # 없다. 오기입은 기동 시 실패한다. 꺼져 있으면 None.
-        self._chunk_validation = cq.config_from_cfg(chunking_cfg)
+        # 이상 청크 검증(최상단 validation). text_cleanup 과 독립이며 요청 파라미터로 바꿀 수
+        # 없다. 오기입은 기동 시 실패한다. 동작하는 검사가 없으면 None.
+        self._chunk_validation = cq.config_from_cfg(cfg)
 
         # 민감정보 분류(#315): chunking 은 워크플로우를 직접 호출하지 않는다(parser 가 호출).
         # parser 가 넘긴 sensitive_infos 를 청크에 적용만 하며, 치환 여부는 masking_enabled 로 결정.

@@ -1,4 +1,4 @@
-# 청크 품질 판정 샘플(chunking.validation).
+# 청크 품질 판정 샘플(최상단 validation).
 #
 # 단위 테스트(tests/unit/test_chunk_quality_unit.py)와 실측 스크립트
 # (tools/chunk_validation/measure.py)가 이 파일을 함께 읽는다. 고객에게 판정 기준을
@@ -13,10 +13,11 @@
 #                "문자열"                        그대로
 #                {repeat: "단위", times: N}      단위를 N번 잇는다
 #                {distinct: N}                   서로 다른 한글 음절 N자(가, 각, 갂 …)
-#   config     모듈 기본값에 덮어쓸 판정 설정(선택). 예: {checks: {char_stutter: report}}
+#   config     기본 판정 설정에 합칠 검사별 처리(선택). 예: {checks: {char_stutter: report}}
 #   expect     keep | blank | no_content | broken_chars | repetition | min_chars | char_stutter | foreign_script
 #
-# 판정 설정은 모듈 기본값(manual/chunking_processor.md "판정 기준의 근거")에 config 를 덮어쓴 값이다.
+# 판정 설정은 기본 검사 5개(blank·no_content·broken_chars·repetition·min_chars)를 report 로 켜고
+# 기준값은 모듈 기본값(manual/chunking_processor.md "판정 기준의 근거")인 설정에 config.checks 를 합친 값이다.
 
 cases:
   # --- 오류 샘플: 전부 제외돼야 한다 ---
@@ -184,5 +185,5 @@ cases:
 
   # --- 여러 검사에 걸리면 더 무거운 처리(fail > drop > report)의 사유가 대표 사유다 ---
   - {id: M01, config: {checks: {char_stutter: report, foreign_script: fail}}, text: "무무무배배배 категории별 금액", expect: foreign_script}
-  # 본문이 비어도 제목의 다른 문자체계를 본다(blank 는 기본 action report)
+  # 본문이 비어도 제목의 다른 문자체계를 본다(blank 는 report)
   - {id: M02, config: {checks: {foreign_script: fail}}, prefix: "HEADER: 保険나이 안내\n", text: "", expect: foreign_script}

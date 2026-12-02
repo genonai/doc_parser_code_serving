@@ -60,9 +60,13 @@ def _resource_copy() -> Path:
     edit(parse / "custom_field_product_slf.yaml",
          lambda cfg: cfg["source"]["pre"]["markdown"]["front_matter"].__setitem__("on_invalid", "error"))
     # 용어사전은 실물 시트 이름으로 처리 대상 시트를 지정한다(source.sheets).
-    edit(parse / "custom_field_term.yaml", lambda cfg: cfg["source"].__setitem__("sheets", ["공통_용어사전"]))
+    edit(parse / "custom_field_term_ifp.yaml", lambda cfg: cfg["source"].__setitem__("sheets", ["공통_용어사전"]))
     # 청크 글자 수 상한 보고(max_chars). 운영 값이 정해지지 않아 확인용 값을 넣는다.
-    edit(chunk / "config.yaml", lambda cfg: cfg["chunking"]["validation"].__setitem__("max_chars", MAX_CHARS))
+    def max_chars_on(cfg):
+        validation = cfg.setdefault("validation", {})
+        validation.setdefault("checks", {})["max_chars"] = "report"
+        validation.setdefault("limits", {})["max_chars"] = {"count": MAX_CHARS}
+    edit(chunk / "config.yaml", max_chars_on)
 
     def toc_on(cfg):
         for item in cfg["enrichment"]:
@@ -209,26 +213,26 @@ def main() -> int:
     # (설명, 경로, file_path, params, 기대 reason_code, 기대 error_kind)
     cases = [
         ("필수 열 부재(term 엑셀을 menu 로)", "/parser", MONIMO / "monimo_term_sample.xlsx",
-         {"doc_type": "menu"}, "PARSE_D001", "permanent"),
+         {"doc_type": "menu_ifp"}, "PARSE_D001", "permanent"),
         ("records 키 부재(cs_slf JSON 을 faq 로)", "/parser", MONIMO / "monimo_cs_slf_sample.json",
-         {"doc_type": "faq"}, "PARSE_D002", "permanent"),
+         {"doc_type": "faq_ifp"}, "PARSE_D002", "permanent"),
         ("필수 공통 필드 공백(상품명 비움)", "/parser", src["hpp_no_title"],
          {"doc_type": "product_hpp"}, "PARSE_D003", "permanent"),
         ("열 이름 중복(정규화 후)", "/parser", src["menu_dup_header"],
-         {"doc_type": "menu"}, "PARSE_D004", "permanent"),
+         {"doc_type": "menu_ifp"}, "PARSE_D004", "permanent"),
         ("front matter 중복 키", "/parser", src["slf_dup_key"],
          {"doc_type": "product_slf"}, "PARSE_D005", "permanent"),
         ("front matter 원천 권한 거부", "/parser", src["locked_md"],
          {"doc_type": "product_slf"}, "PARSE_S003", "permanent"),
         ("빈 파일", "/parser", src["empty"], {"doc_type": "product_ssf"}, "PARSE_D009", "permanent"),
         ("JSON 문법 손상(faq 절반)", "/parser", src["broken_json"],
-         {"doc_type": "faq"}, "PARSE_D010", "permanent"),
+         {"doc_type": "faq_ifp"}, "PARSE_D010", "permanent"),
         ("구분자 레코드 없음(md 를 cs_ssf 로)", "/parser", MONIMO / "monimo_product_ssf_sample.md",
          {"doc_type": "cs_ssf"}, "PARSE_D011", "permanent"),
         ("섹션 선택 후 본문 없음", "/parser", src["slf_no_body"],
          {"doc_type": "product_slf"}, "PARSE_D012", "permanent"),
         ("지정한 시트 없음(메뉴 엑셀을 term 으로)", "/parser", MONIMO / "monimo_menu_sample.xlsx",
-         {"doc_type": "term"}, "PARSE_D013", "permanent"),
+         {"doc_type": "term_ifp"}, "PARSE_D013", "permanent"),
         ("미등록 doc_type", "/parser", MONIMO / "monimo_product_ssf_sample.md",
          {"doc_type": "no_such_type"}, "PARSE_P002", "permanent"),
         ("청커 입력 누락", "/chunker", "", {}, "CHUNK_P002", "permanent"),
@@ -273,8 +277,8 @@ def main() -> int:
     cases += llm_cases
 
     # 시트 지정: 메뉴 시트가 붙은 통합 문서도 지정한 용어사전 시트만 처리해 성공한다.
-    alone = post("/parser", MONIMO / "monimo_term_sample.xlsx", {"doc_type": "term"})
-    mixed = post("/parser", src["term_plus_menu"], {"doc_type": "term"})
+    alone = post("/parser", MONIMO / "monimo_term_sample.xlsx", {"doc_type": "term_ifp"})
+    mixed = post("/parser", src["term_plus_menu"], {"doc_type": "term_ifp"})
     counts = [len((b.get("data") or {}).get("elements") or []) for b in (alone, mixed)]
     ok = alone.get("code") == mixed.get("code") == 0 and counts[0] == counts[1] > 0
     failures += not ok
@@ -283,7 +287,7 @@ def main() -> int:
     cases.append("sheets")
     for label, path in [("제외한 시트의 열 이름 중복은 무시", src["term_plus_dup"]),
                         ("지정한 시트에 데이터 0건이어도 시트 없음이 아님", src["term_header_only"])]:
-        body = post("/parser", path, {"doc_type": "term"})
+        body = post("/parser", path, {"doc_type": "term_ifp"})
         ok = body.get("code") == 0
         failures += not ok
         print(f"[{'PASS' if ok else 'FAIL'}] {label}: code={body.get('code')} "
@@ -293,7 +297,7 @@ def main() -> int:
 
     # 청킹 중 빠진 메타 필드 보고(missing_fields). 문서는 실패하지 않는다.
     # 실물 파서 산출에 외부 payload 처럼 예약 이름의 메타를 싣는다.
-    faq = post("/parser", MONIMO / "monimo_faq_json_sample.json", {"doc_type": "faq"})["data"]
+    faq = post("/parser", MONIMO / "monimo_faq_json_sample.json", {"doc_type": "faq_ifp"})["data"]
     for element in faq.get("elements") or []:
         element.setdefault("metadata", {})["i_page"] = 99
     slf = post("/parser", MONIMO / "monimo_product_slf_sample.md", {"doc_type": "product_slf"})["data"]
@@ -303,7 +307,7 @@ def main() -> int:
         cells.append({"label": label, "cell_id": len(cells), "text": text, "orig": text,
                       "prov": None, "item_ref": None})
     for label, doc_type, document, want in [
-        ("행 메타의 예약 키가 덮어써짐(faq)", "faq", faq, "i_page"),
+        ("행 메타의 예약 키가 덮어써짐(faq)", "faq_ifp", faq, "i_page"),
         ("문서 메타의 예약 키가 빠짐(product_slf)", "product_slf", slf, "file_path"),
         ("정상 산출은 보고 없음(product_slf)", "product_slf",
          post("/parser", MONIMO / "monimo_product_slf_sample.md", {"doc_type": "product_slf"})["data"], None),
@@ -360,9 +364,9 @@ def main() -> int:
     src_client = TestClient(src_main.app)
     for label, route, path, params, want_code, want_kind in [
         ("기본 전처리기 /parser 필수 열 부재", "/parser", MONIMO / "monimo_term_sample.xlsx",
-         {"doc_type": "menu"}, "PARSE_D001", "permanent"),
+         {"doc_type": "menu_ifp"}, "PARSE_D001", "permanent"),
         ("기본 전처리기 /run records 키 부재", "/run", MONIMO / "monimo_cs_slf_sample.json",
-         {"doc_type": "faq"}, "PARSE_D002", "permanent"),
+         {"doc_type": "faq_ifp"}, "PARSE_D002", "permanent"),
         ("기본 전처리기 /chunker 미지원 API", "/chunker", "", {}, "COMMON_P001", None),
     ]:
         body = src_client.post(route, json={"file_path": str(path), "params": params}).json()

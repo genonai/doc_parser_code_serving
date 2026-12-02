@@ -1,3 +1,5 @@
+# 쇼핑(카드) — shop_hpp custom_fields
+#
 # 모니모 카드쇼핑 상품 JSONL 레코드
 #
 # 입력 예시(한 줄에 상품 하나, 확장자는 .jsonl 또는 .json):
@@ -5,7 +7,7 @@
 #    "discount_amount": 10600, "keywords": [...], "categories": [...], "custom": {"shop_ids": [...]}}
 
 schema: v2
-doc_type: shopping_hpp
+doc_type: shop_hpp
 source:
   kind: records
 fields:

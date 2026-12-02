@@ -562,7 +562,7 @@ def test_json_path_gets_the_same_features(tmp_path):
 def test_compute_runs_in_dependency_order_before_template(tmp_path):
     """compute 는 선언 순서와 무관하게 의존 순서로 돌고, template 은 그 결과를 잇는다.
 
-    입력은 카드쇼핑 실물 sample_files/monimo/monimo_shopping_hpp_sample.json 의 S230300858907 레코드다.
+    입력은 카드쇼핑 실물 sample_files/monimo/monimo_shop_hpp_sample.json 의 S230300858907 레코드다.
     """
     rows = _rows(tmp_path, """
         schema: v2
@@ -711,7 +711,7 @@ def test_regex_extract_group_is_checked_on_shipped_config(pattern, group, ok):
     )
     from shipped_config import PREPROCESSOR_DIR, SITE_MONIMO
 
-    path = PREPROCESSOR_DIR / SITE_MONIMO / "custom_field_monimo_news.yaml"
+    path = PREPROCESSOR_DIR / SITE_MONIMO / "custom_field_news_ifp.yaml"
     raw = yaml.safe_load(path.read_text(encoding="utf-8"))
     step = raw["fields"]["BIZ_ID"]["transform"]
     assert step == {"name": "regex_extract", "pattern": r"^(TD\d+)"}, "출고 설정이 바뀌었다"

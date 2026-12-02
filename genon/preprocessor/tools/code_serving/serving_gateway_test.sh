@@ -15,15 +15,15 @@ GENOS_SERVING_ID="${GENOS_SERVING_ID:?GENOS_SERVING_ID 을 지정하세요}"
 python serving_gateway_test.py --mode parser --file-path "/app/src/service/genon/preprocessor/sample_files/pdf_sample.pdf" --out-doc result_serving_gateway_test/doc.json --base-url "$GENOS_BASE_URL" --serving-id "$GENOS_SERVING_ID"
 python serving_gateway_test.py --mode chunker --doc-json result_serving_gateway_test/doc.json --out result_serving_gateway_test/chunks.json --base-url "$GENOS_BASE_URL" --serving-id "$GENOS_SERVING_ID"
 
-# 청크 검증 요약(#465): 청커 서빙이 chunking.validation 을 켠 상태에서 응답 최상위 chunk_validation 형태 검사
+# 청크 검증 요약(#465): 청커 서빙이 최상단 validation 을 켠 상태에서 응답 최상위 chunk_validation 형태 검사
 # python serving_gateway_test.py --mode chunk_validation --doc-json result_serving_gateway_test/doc.json --base-url "$GENOS_BASE_URL" --serving-id "$GENOS_SERVING_ID"
 
 # ── 문서유형(doc_type) 지정: FAQ 엑셀(행별 custom_fields) / 카드(문서 metadata 스탬프) ──────────
 # --doc-type 으로 전달(= --param doc_type=.. 와 동일, 둘 다 주면 --param 우선).
-# FAQ xlsx: parser 가 doc_type=faq 로 행별 custom_fields_row 파싱 → chunker 가 행마다 1청크.
+# FAQ xlsx: parser 가 doc_type=faq_ifp 로 행별 custom_fields_row 파싱 → chunker 가 행마다 1청크.
 
 # python serving_gateway_test.py --mode parser --file-path "/app/src/service/genon/preprocessor/sample_files/생명FAQ_260712.xlsx" \
-#   --doc-type faq --out-doc result_serving_gateway_test/faq_doc.json
+#   --doc-type faq_ifp --out-doc result_serving_gateway_test/faq_doc.json
 # python serving_gateway_test.py --mode chunker --doc-json result_serving_gateway_test/faq_doc.json \
 #   --out result_serving_gateway_test/faq_chunks.json
 
@@ -31,7 +31,7 @@ python serving_gateway_test.py --mode chunker --doc-json result_serving_gateway_
 # run 은 다른 서빙을 쓰므로 그 서빙의 id/인증키가 필요하다. 인증키는 인자가 아니라 env 로 넘긴다
 # (인자로 주면 프로세스 목록에 토큰이 노출됨).
 # GENOS_AUTH_KEY=<RUN_KEY> python serving_gateway_test.py --mode run --file-path "/app/src/service/genon/preprocessor/sample_files/생명FAQ_260712.xlsx" \
-#   --doc-type faq --out result_serving_gateway_test/faq_run.json --serving-id <RUN_SERVING_ID>
+#   --doc-type faq_ifp --out result_serving_gateway_test/faq_run.json --serving-id <RUN_SERVING_ID>
 
 
 # ── LLM 캐시 테스트 ──────────────────────────────────────────────────────

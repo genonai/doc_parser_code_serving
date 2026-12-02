@@ -116,15 +116,26 @@ Genos에서 전처리기를 배포할 때 설정 파일도 함께 배포되어 �
 
 ```yaml
 # ───────────────────────────────────────────────
-# 공통 기본값 (로깅 레벨 등)
+# 검사·오류 발생 시 처리. 키를 지우면 각 줄의 기본값으로 동작
+# disabled=검사 안 함 | report=로그에 기록하고 계속 | fail=문서 처리 중단
 # ───────────────────────────────────────────────
-defaults:
+validation:
+  checks:
+    # 요청 doc_type 에 맞는 custom_fields 등록이 없을 때: report(경고 후 기본 경로로 처리, 기본값) | fail(요청 실패)
+    unknown_doc_type: report
+    # LLM·VLM 호출이 실패했을 때: report(경고 후 그 결과 없이 계속, 기본값) | fail(첫 실패에서 문서 처리 중단)
+    llm_call_failure: report
+    # 확장자와 실제 내용 형식이 다를 때(PARSE_D014): disabled(기본값) | report | fail
+    extension_mismatch: disabled
+    # 입력 HTML 의 표 태그 구조가 깨졌을 때(PARSE_D015): disabled(기본값) | report | fail
+    broken_table: disabled
+
+# ───────────────────────────────────────────────
+# 실행 공통 설정 (로깅 레벨 등)
+# ───────────────────────────────────────────────
+common:
   # 5=DEBUG, 4=INFO, 3=WARNING, 2=ERROR, 1=CRITICAL, 0=NOLOG
   log_level: 4
-  # 요청 doc_type 에 맞는 custom_fields 등록이 없을 때: warn(경고 후 기본 경로로 처리, 기본값) | fail(요청 실패)
-  unknown_doc_type: warn
-  # LLM·VLM 호출이 실패했을 때: warn(경고 후 그 결과 없이 계속, 기본값) | fail(첫 실패에서 문서 처리 중단)
-  llm_call_failure: warn
 
 # ───────────────────────────────────────────────
 # 모델 프리셋 (아래 "모델 프리셋으로 접속 정보 모으기" 참고)
@@ -463,8 +474,10 @@ llm:
 | 섹션 | 키 | 기본값 | 설명 |
 |------|----|--------|------|
 | `defaults` | `log_level` | `4` (INFO) | 로깅 레벨. `5`=DEBUG / `4`=INFO / `3`=WARNING / `2`=ERROR / `1`=CRITICAL / `0`=NOLOG(전체 비활성화). 누락/오류 시 4 폴백. 실행 시 `params.log_level` 이 주어지면 그 값이 우선 |
-| `defaults` | `unknown_doc_type` | `warn` | 요청 `doc_type` 에 맞는 custom_fields 등록이 없을 때의 처리. `warn` 은 경고 로그를 남기고 확장자 기본 경로로 처리하고, `fail` 은 요청을 실패시킨다. doc_type 목록이 확정된 현장은 `fail` 로 두어 등록 누락을 드러낸다. 등록 없이 `CONFIG_BY_DOC_TYPE` 이나 훅만으로 doc_type 을 쓰는 요청도 `fail` 에서는 실패한다. 그 밖의 값은 기동 실패 |
-| `defaults` | `llm_call_failure` | `warn` | parse 단계의 LLM·VLM 호출(문서 요약, 그림·표·PPT 페이지 설명, custom_fields LLM·`extractor: python` 안의 HTTP 호출, 레코드형 LLM 생성 필드, 민감정보 분류, 목차·메타데이터 추출)이 실패했을 때의 처리. `warn` 은 경고 후 그 결과 없이 계속하고(목차·메타데이터 내장 추출의 HTTP·연결 오류·시간 초과는 지금처럼 실패), `fail` 은 첫 실패에서 문서 처리를 중단한다(`PARSE_S001`·`S101`·`S102`·`S201`·`P001`). 실패로 보는 것은 HTTP 오류·연결 오류·시간 초과·요청 deadline 초과·응답 형식 이상(chat completion 형식 아님)·설정이 선언한 입력 길이 초과이고, 빈 응답·모델 출력 내용 이상과 OCR·layout·문서 품질 판정(`ocr_mode: auto`) 호출은 제외한다. 요청 `error_policy: strict` 도 `fail` 과 같이 중단하며, 요청으로 `fail` 을 해제할 수 없다. `fail` 이면 레코드형 `on_error` 는 적용되지 않는다. 그 밖의 값은 기동 실패 |
+| `validation.checks` | `unknown_doc_type` | `report` | 요청 `doc_type` 에 맞는 custom_fields 등록이 없을 때의 처리. `report` 는 경고 로그를 남기고 확장자 기본 경로로 처리하고, `fail` 은 요청을 실패시킨다. doc_type 목록이 확정된 현장은 `fail` 로 두어 등록 누락을 드러낸다. 등록 없이 `CONFIG_BY_DOC_TYPE` 이나 훅만으로 doc_type 을 쓰는 요청도 `fail` 에서는 실패한다. 그 밖의 값은 기동 실패 |
+| `validation.checks` | `llm_call_failure` | `report` | parse 단계의 LLM·VLM 호출(문서 요약, 그림·표·PPT 페이지 설명, custom_fields LLM·`extractor: python` 안의 HTTP 호출, 레코드형 LLM 생성 필드, 민감정보 분류, 목차·메타데이터 추출)이 실패했을 때의 처리. `report` 는 경고 후 그 결과 없이 계속하고(목차·메타데이터 내장 추출의 HTTP·연결 오류·시간 초과는 지금처럼 실패), `fail` 은 첫 실패에서 문서 처리를 중단한다(`PARSE_S001`·`S101`·`S102`·`S201`·`P001`). 실패로 보는 것은 HTTP 오류·연결 오류·시간 초과·요청 deadline 초과·응답 형식 이상(chat completion 형식 아님)·설정이 선언한 입력 길이 초과이고, 빈 응답·모델 출력 내용 이상과 OCR·layout·문서 품질 판정(`ocr_mode: auto`) 호출은 제외한다. 요청 `error_policy: strict` 는 이 값과 관계없이 중단하며, LLM 호출 실패가 아닌 보강 단계 오류에서도 중단한다. 요청으로 `fail` 을 해제할 수 없다. `fail` 이면 레코드형 `on_error` 는 적용되지 않는다. `disabled` 를 포함한 그 밖의 값은 기동 실패 |
+| `validation.checks` | `extension_mismatch` | `disabled` | 확장자와 실제 내용 형식이 다를 때의 처리. 대상은 PDF·오피스·한글·이미지·텍스트 계열 불일치와 내용이 JSON 인 `.html`·`.htm`·`.xml` 이고, 같은 계열 안의 차이(doc↔docx, hwp↔hwpx, jpg↔png)와 `formats.extension_aliases` 적용 파일은 제외한다. `report` 는 경고 로그를 남기고 계속하며(형식 라우팅은 바꾸지 않으므로 뒤 단계에서 실패할 수 있음), `fail` 은 `PARSE_D014` 로 중단한다. 그 밖의 값은 기동 실패 |
+| `validation.checks` | `broken_table` | `disabled` | 입력 HTML 의 표 태그 구조가 깨졌을 때의 처리. 대상은 셀·행이 닫히기 전에 다음 셀·행 시작, `<tr>` 밖의 셀, 닫히지 않은 `<table>` 이고, HTML·마크다운 입력과 레코드의 HTML 필드를 검사한다(표 안의 표는 제외). PDF 표 인식 정확도 검사가 아니다. `report` 는 경고 로그를 문서당 한 번 남기고 계속하며, `fail` 은 `PARSE_D015` 로 중단한다. 그 밖의 값은 기동 실패 |
 | `ocr` | `ocr_mode` | `"disable"` | OCR 수행 정책. `disable`(OCR 안 함, 기본) / `auto`(첫 변환 뒤 판정해 필요할 때만 재OCR — 판정 LLM 이 없거나 응답이 없으면 재OCR 하지 않음, 글리프 깨짐·빈 페이지는 재OCR) / `force`. 유효하지 않으면 `disable`. 요청 파라미터 `ocr_mode` 가 문서 단위로 덮는다 |
 | `ocr` | `engine` | `"paddle"` | OCR 엔진 선택. `paddle` / `upstage` (유효하지 않으면 `paddle`) |
 | `ocr` | `table_cell_ocr_timeout` | `60` | 글리프 깨진 테이블 셀 재OCR 시 HTTP 타임아웃(초). 양의 정수, 유효하지 않으면 60 |
@@ -497,7 +510,7 @@ llm:
 
 #### `repetition_penalty` 사용 가이드
 
-**무엇을 막는가** — DotsOCR(VLM)이 OCR 도중 특정 토큰·구절에 갇혀, 같은 내용을 `max_completion_tokens`(기본 16384)에 도달할 때까지 끝없이 반복 생성하는 현상(*degeneration*, 반복 붕괴)을 억제합니다. 증상은 DEBUG 로그(`defaults.log_level: 5`)의 `dotsocr raw response (page=N, ...)` 출력에서 한 `text` 필드가 `"휴식, 휴식, 휴식, ..."`처럼 무한 반복되는 형태로 나타납니다. 이 반복이 **유효한 JSON 문자열 안**에 들어가면 파싱이 성공합니다. `retry_count` 재시도는 전송 실패에만 걸리므로 이 경우를 잡지 못하고, 생성 단계에서 억제하는 `repetition_penalty`가 1차 방어선입니다.
+**무엇을 막는가** — DotsOCR(VLM)이 OCR 도중 특정 토큰·구절에 갇혀, 같은 내용을 `max_completion_tokens`(기본 16384)에 도달할 때까지 끝없이 반복 생성하는 현상(*degeneration*, 반복 붕괴)을 억제합니다. 증상은 DEBUG 로그(`common.log_level: 5`)의 `dotsocr raw response (page=N, ...)` 출력에서 한 `text` 필드가 `"휴식, 휴식, 휴식, ..."`처럼 무한 반복되는 형태로 나타납니다. 이 반복이 **유효한 JSON 문자열 안**에 들어가면 파싱이 성공합니다. `retry_count` 재시도는 전송 실패에만 걸리므로 이 경우를 잡지 못하고, 생성 단계에서 억제하는 `repetition_penalty`가 1차 방어선입니다.
 
 **동작 원리** — 이미 생성된 토큰이 다시 나올 확률(logit)을 나눠 낮춥니다. `1.0`이면 페널티 없음(원본 모델 그대로), `1.0`보다 클수록 반복 억제가 강해집니다.
 
@@ -510,7 +523,7 @@ llm:
 | `>1.3` | 과도 | 정상 텍스트까지 변형·누락될 위험, 비권장 |
 
 **튜닝 절차**
-1. 반복이 보이는 문서로 DEBUG 로그(`defaults.log_level: 5`)를 켜고 실행합니다.
+1. 반복이 보이는 문서로 DEBUG 로그(`common.log_level: 5`)를 켜고 실행합니다.
 2. `dotsocr raw response`에 무한 반복이 남아 있으면 `repetition_penalty`를 `0.05`씩 상향합니다 (1.15 → 1.2 → 1.25).
 3. 반대로 정상 텍스트에서 글자 누락·치환이 생기면 값을 하향합니다.
 
@@ -1073,6 +1086,23 @@ docling 의 Markdown 백엔드는 `---` 로 감싼 front matter 를 **일반 본
 
 기본값은 `config_file` 이 가리키는 doc_type yaml 에 두고, 상위 `custom_fields` 항목에 같은 블록을 쓰면 재귀 병합으로 덮어씁니다. 상위에서 `markdown: false` 또는 `front_matter: false` 로 명시적으로 끌 수 있습니다.
 
+front matter 로 읽는 블록은 두 형식입니다.
+
+- 1행이 `---` 이면 `---`(또는 `...`)로 닫는 블록입니다.
+- 1행이 `---` 가 아니면 첫 `##`(레벨 2 이상) heading 앞에서 처음 나오는 `~~~yaml` 또는 ```` ```yaml ```` 블록입니다. 본문에서는 그 블록만 빠지고 H1·제목 줄은 남습니다. 크기 상한·YAML 오류·mapping 검사는 두 형식에 똑같이 적용합니다.
+
+```markdown
+# 개인용애니카자동차보험
+개인용애니카자동차보험
+
+~~~yaml
+product_code: "20051"
+sales_status: "판매중"
+~~~
+
+## [ 상품 요약서 ]
+```
+
 ```yaml
 # custom_field_product_slf.yaml
 markdown:
@@ -1092,7 +1122,7 @@ markdown:
 | 키 | 기본값 | 설명 |
 |----|--------|------|
 | `metadata_fields` | — | 청크 metadata 로 승격할 키. `{원천키: 목표필드}` 매핑 또는 이름 목록(list). 목표필드가 벡터 예약 필드(`title`/`text`/`i_page`/`doc_type` 등)와 겹치면 **기동 시** 실패합니다 |
-| `exclude_text_fields` | `[]` | 청크 텍스트에서 뺄 원천키 목록. `"*"` 는 전체 제외. 일부만 빼면 남은 키로 front matter 블록을 다시 씁니다 |
+| `exclude_text_fields` | `[]` | 청크 텍스트에서 뺄 원천키 목록. `"*"` 는 전체 제외. 일부만 빼면 남은 키로 front matter 블록을 같은 자리에 같은 형식으로 다시 씁니다 |
 | `on_missing` / `on_invalid` | `ignore` | front matter 부재 / 파싱 실패 시 정책 |
 | `max_bytes` | `65536` | front matter YAML 크기 상한 |
 
@@ -1101,9 +1131,11 @@ markdown:
 - **승격과 제외는 독립**입니다 — 승격하면서 본문에 남길 수도, 승격 없이 빼기만 할 수도 있습니다.
 - **본문에서 뺀 front matter 도 LLM 프롬프트에는 그대로 실립니다.** `PRODUCT_C` 처럼 근거가 front matter 에만 있는 추출 필드가 있기 때문입니다.
 - **front matter 값이 LLM 추출값보다 우선**합니다(구조화 원천이 추론값보다 신뢰도가 높음). 다만 config 의 `constants` 는 front matter 보다도 우선합니다.
+- **요청 params 의 `front_matter` 로 값을 덮어쓸 수 있습니다.** 원천 front matter 와 같은 키 이름의 object 를 보내면(`"front_matter": {"sales_status": "판매중지"}`) 원천 값 위에 키 단위로 덮은 뒤 `alias`·`values`·`transform` 을 그대로 적용합니다. 겹치면 요청 값이 우선하고, 원천에 front matter 가 없어도 요청 값만으로 채웁니다. 요청 값은 청크 본문과 LLM 프롬프트에 넣지 않습니다. object 가 아니면 요청 형식 오류(`COMMON_P002`)로 중단합니다.
 - `created_at → created_date` 매핑은 청커의 기본 metadata transform(`type: date_int`)을 타고 `20260112` 같은 정수 벡터 필드가 됩니다. **명시 매핑이 없으면 front matter 를 본문에서 뺀 순간 `created_date` 가 0 이 됩니다** — 기존에는 본문 스캔 fallback 이 front matter 의 날짜를 우연히 주워 왔기 때문입니다.
 - `source_pages: 9` 처럼 숫자/불리언인 front matter 값은 **타입 그대로** 청크 property 가 됩니다. 이 타입 보존은 front matter 유래 키에만 적용되며, 다른 `custom_fields` 출력 필드는 종전 직렬화 규칙을 유지합니다(기존 컬렉션의 property 타입 호환).
 - 스칼라 배열인 front matter 값은 **평문으로 풀어서** 싣습니다. `["LP123456"]` 처럼 원소가 하나면 그 값, 여럿이면 `", "` 로 이은 문자열(`LP123456, LP999`)이 되고, 빈 배열 `[]` 은 값이 없는 것으로 보아 다음 원천키나 `default` 를 씁니다. 객체가 섞인 배열은 그대로 둡니다.
+- `default` 를 지정한 목표필드는 고른 front matter 값이 `null`·빈 문자열(`""`)이면 `default` 를 씁니다. 요청 `front_matter` 의 빈 값도 원천 값을 덮은 뒤 같은 규칙을 따릅니다.
 - front matter 를 제외한 파생 md 는 **임시 파일로만** 존재하며 원본 파일명을 유지합니다(docling `origin.filename` 보존, 이미지 artifacts 경로도 원본 기준).
 
 > 이 처리는 **`/parse` → `/chunk` 워크플로 전용**입니다. `intelligent`(`/run`) · `convert` 는 `formats.md` 설정 자체가 없어 `.md` 를 docling 으로 파싱하지 않습니다(PDF 변환 경로).
@@ -1127,6 +1159,10 @@ source:
 | `after_heading` | 일치하는 **첫** 헤딩 앞의 내용과 그 헤딩 줄을 지웁니다. 그 헤딩보다 상위 레벨의 조상 헤딩 줄(상품명 H1 등)과 문서 맨 앞 front matter 는 남깁니다. 일치하는 헤딩이 없으면 이 단계를 건너뜁니다 |
 | `exclude` | 일치하는 헤딩부터 **다음 헤딩 직전까지**(레벨 무관) 지웁니다. 하위 헤딩은 지우지 않으므로 안내 아래 하위 레벨로 붙은 원문도 보존됩니다. `after_heading` 일치 여부와 상관없이 적용합니다 |
 
+`sections` 블록이 있으면(`sections: {}` 처럼 비어 있어도) 위 두 키 다음에 아래 정리를 항상 합니다. 헤딩 뒤 yaml 블록은 지우지 않습니다(필요하면 아래 `heading_metadata` 로 지정합니다).
+
+- 본문이 빈 줄·HTML 주석뿐이고 하위 헤딩도 없는 헤딩 줄을 지웁니다. 하위가 모두 지워진 부모도 같은 규칙으로 지우고, 하위가 남은 부모와 H1(문서 제목), 주석 줄(`<!-- source_page: N -->` 등)은 남깁니다.
+
 패턴 문법:
 
 - `#` 뒤에 공백을 두면 그 레벨만 일치합니다(`## 문서 개요`). `#` 가 없으면 모든 레벨에 일치합니다. `##문서 개요` 처럼 공백이 없으면 기동 시 오류입니다.
@@ -1138,9 +1174,51 @@ source:
 - `#` 로 시작하는 ATX 헤딩만 대상입니다. 밑줄형(Setext) 헤딩과 HTML `<h2>` 는 대상이 아닙니다.
 - 코드 펜스(```` ``` ````, `~~~`), 여러 줄 HTML 주석, `<pre>`·`<script>`·`<style>`·`<textarea>` 블록, front matter 안의 `#` 줄은 헤딩으로 보지 않습니다.
 - front matter 처리 다음, ```text 펜스 복원 전에 적용합니다. 마커 heading 승격으로 나중에 만들어지는 헤딩은 대상이 아닙니다.
+- `after_heading` → `exclude` → 빈 헤딩 제거 순서로 적용합니다. `heading_metadata` 가 함께 있으면 그 정리를 먼저 합니다.
 - 지운 결과에 헤딩·주석 말고 남은 본문이 없으면 **파싱 오류**로 중단합니다(원문으로 되돌리지 않습니다).
 - 설정 값 형식 오류(알 수 없는 키, 빈 패턴, 와일드카드만 있는 패턴, 목록이 아닌 `exclude`)는 기동 실패입니다.
 - 설정을 바꾸면 이미 적재한 문서는 다시 적재해야 반영됩니다.
+
+#### 헤딩별 경로를 청크 HEADER 로 쓰기 (`custom_fields.markdown.heading_metadata`)
+
+헤딩마다 그 섹션의 검색용 경로를 yaml 블록으로 붙인 원천(상품생명·상품화재)에서, 그 경로를 청크 첫 줄 `HEADER:` 로 쓰고 블록은 본문에서 뺍니다. 원문 `#` 제목·레벨과 청크 경계는 바꾸지 않고 `HEADER:` 만 바꿉니다.
+
+```markdown
+### 상품의 갱신
+
+~~~yaml
+context_path: ["삼성S간편종합보장보험(2403)(갱신형,무배당)", "상품의 특이사항", "상품의 갱신"]
+~~~
+```
+
+```yaml
+# custom_field_product_slf.yaml
+source:
+  pre:
+    markdown:
+      heading_metadata:
+        header_from: context_path     # 이 키의 값(문자열 목록)을 그 섹션의 HEADER 경로로 씀
+        exclude_text_fields: ['*']    # 본문에서 뺄 키. '*' = 블록 전체
+```
+
+| 키 | 설명 |
+|----|------|
+| `header_from` | 경로를 담은 yaml 키 이름입니다. 원천의 키 이름이 바뀌면(예: `breadcrumb`) 이 값만 바꿉니다 |
+| `exclude_text_fields` | 본문에서 뺄 yaml 키 목록입니다. `'*'` 는 블록 전체이고, 일부만 빼면 남은 키로 블록을 같은 자리에 다시 씁니다 |
+
+두 키는 서로 독립입니다. `header_from` 만 쓰면 블록이 본문에 남고, `exclude_text_fields` 만 쓰면 경로 없이 본문에서 빼기만 합니다. 블록을 생략하거나 `heading_metadata: false` 이면 헤딩 뒤 yaml 블록을 그대로 둡니다. `sections` 와 독립이라 `sections` 가 없어도 동작합니다.
+
+동작 규칙:
+
+- 대상은 `#` 헤딩 바로 뒤(빈 줄 허용)의 닫힌 `~~~yaml`·```` ```yaml ```` 블록입니다. 사이에 본문이나 주석이 있으면 대상이 아닙니다. 닫히지 않은 블록과 mapping 이 아닌 블록은 그대로 둡니다.
+- 경로는 **완전한 절대 경로**입니다. 원문 헤딩과 문구·깊이·부모가 달라도 목록 그대로 씁니다. 원문 조상을 앞에 붙이거나 순서를 바꾸지 않습니다. 같은 부모의 형제가 한 청크로 합쳐지면 `분류 > (A | B)` 로 표시합니다.
+- 원소마다 NFC 정규화, 연속 공백 한 칸, 앞뒤 공백 제거, 전체를 감싼 `**`·`__`·백틱 제거만 합니다.
+- 블록이 없거나 `header_from` 키가 없는 헤딩은 원문 `#` 경로를 씁니다. 부모의 경로를 물려받지 않습니다. 문서 전체에서 `header_from` 키를 하나도 찾지 못하면 키 이름 확인을 요청하는 경고를 한 번 남깁니다.
+- 다음은 **파싱 오류**(`PARSE_D016`)로 중단합니다. 대상 블록의 YAML 문법 오류·중복 키, 빈 목록, 문자열이 아닌 원소(숫자·목록·객체), 정리 후 빈 원소, ` > `(HEADER 구분자)가 든 원소.
+- 원천 헤딩과 docling 헤딩을 순서·레벨·제목으로 모두 대조해 연결합니다. 하나라도 다르면 **파싱 오류**(`PARSE_P006`)로 중단합니다. `#` 헤딩만 지원하며 밑줄형(Setext) 헤딩, ```text 펜스 복원·마커 heading 승격으로 생긴 헤딩이 섞이면 이 오류가 납니다.
+- `sections` 가 함께 있으면 블록을 정리한 뒤 섹션을 고릅니다. 본문에서 뺀 블록은 빈 헤딩 판정에서 본문으로 세지 않고, 남긴 블록은 본문으로 셉니다. 지워진 헤딩의 경로도 버립니다.
+- 경로는 parse 결과 docling 문서의 내부 값으로 청커에 넘어가므로 `output.format: docling` 에서만 `header_from` 을 쓸 수 있습니다. 다른 포맷이면 기동 실패입니다. 이 내부 값은 청크 metadata 로 나가지 않습니다.
+- 설정 값 형식 오류(알 수 없는 키, 문자열이 아닌 `header_from`, 목록이 아닌 `exclude_text_fields`, 두 키 모두 없음)는 기동 실패이며 `tools/config_precheck/precheck_custom_fields.sh` 도 같은 판정을 냅니다.
 
 ---
 
@@ -1168,7 +1246,7 @@ source:
 
 | 파라미터 | 타입 | 기본값 | 적용 대상 | 설명 |
 |----------|------|--------|-----------|------|
-| `log_level` | `int` | `defaults.log_level` (없으면 `4`) | 전체 | 로그 레벨. `5`=DEBUG, `4`=INFO, `3`=WARNING, `2`=ERROR, `1`=CRITICAL, `0`=비활성화. 미전달 시 config `defaults.log_level` 값을 사용 |
+| `log_level` | `int` | `common.log_level` (없으면 `4`) | 전체 | 로그 레벨. `5`=DEBUG, `4`=INFO, `3`=WARNING, `2`=ERROR, `1`=CRITICAL, `0`=비활성화. 미전달 시 config `common.log_level` 값을 사용 |
 | `toc` | `int` | `enrichment.toc.enable` | enrichment 대상 포맷 | 목차(TOC) enrichment 사용유무(별칭 `toc_on`). `0`=이번 요청만 off / `1`=on(단 config 의 `enrichment` 에서 `toc.enable: true` 이고 `toc.model_preset` 접속 정보가 있어야 활성화, 없으면 무시·경고). 미전달 시 config 값 유지 |
 
 ### HWP / HWPX 전용 파라미터
@@ -1182,7 +1260,7 @@ source:
 > 이미지 설명 문맥 추출(`enrichment.image_description.*`)은 현재 파싱 설정(`activities/parse/config.yaml`) 값으로 제어합니다.
 
 > LLM 호출 파일 캐시·실패 정책(`error_policy`)·요청 deadline(`request_deadline`)은 모든 형식 공통으로
-> `params` 로 opt-in 할 수 있습니다. 사이트가 상시로 LLM 호출 실패에서 중단하려면 설정 `defaults.llm_call_failure: fail` 을 씁니다 — [9. LLM 호출 파일 캐시 / 실패 정책 / 요청 deadline (#329)](#9-llm-호출-파일-캐시--실패-정책--요청-deadline-329) 절 참고.
+> `params` 로 opt-in 할 수 있습니다. 사이트가 상시로 LLM 호출 실패에서 중단하려면 설정 `validation.checks.llm_call_failure: fail` 을 씁니다 — [9. LLM 호출 파일 캐시 / 실패 정책 / 요청 deadline (#329)](#9-llm-호출-파일-캐시--실패-정책--요청-deadline-329) 절 참고.
 
 ---
 
@@ -1507,6 +1585,8 @@ fields:
 입력 경로의 파일 이름을 씁니다. 패턴이 맞지 않으면 값은 `null` 이 되고 경고 로그가 남습니다
 (파싱은 계속됩니다). `kind: document`·`html`·`records` 에서만 쓸 수 있습니다.
 
+**문서 첫 H1 제목에서 값 가져오기 (`$h1`).** `kind: document` 의 Markdown front matter 를 쓸 때 예약어 `$h1` 은 문서 첫 H1(`# 제목`, 코드 펜스 안 제외)의 텍스트를 가리킵니다. `$file` 과 달리 다른 원천키와 함께 적어 순서대로 고릅니다(`alias: [title, $h1]` — front matter 에 `title` 이 없으면 H1 을 씁니다). front matter 가 없거나 읽지 못해도 `on_missing`·`on_invalid` 가 `error` 가 아니면 H1 을 읽습니다.
+
 ```yaml
 fields:
   BIZ_ID:   # 20071_20260611_file3_자동차개인용.md → 20071_20260611
@@ -1657,7 +1737,7 @@ rows·records 의 `body.fields`·`body.repeat` 값이 JSON·HTML 이면 본문�
 
 | 이름 | 인자 | 하는 일 |
 |---|---|---|
-| `date_int` (옛 이름 `date_int_flex`) | `on_error` | 날짜 텍스트 → `YYYYMMDD` 정수. 2자리 연도(`26.07.01`)·구분자 없는 `20260713`·`260701` 도 받는다. 날짜로 읽지 못하면 `on_error`(기본 `0`), 빈 값은 항상 `0` |
+| `date_int` (옛 이름 `date_int_flex`) | `on_error`, `on_empty` | 날짜 텍스트 → `YYYYMMDD` 정수. 2자리 연도(`26.07.01`)·구분자 없는 `20260713`·`260701` 도 받는다. 날짜로 읽지 못하면 `on_error`(기본 `0`), 값이 없으면 `0`, 빈 문자열(`""`)이면 `on_empty`(기본 `0`) |
 | `normalize` (옛 이름 `text_norm`) | — | NFKC + 양끝 공백 제거 + 연속 공백 축약 + casefold (중복 판정용). 영문은 소문자로 바뀌고, 단어 사이 공백은 한 칸으로 줄일 뿐 없애지 않는다 |
 | `percent` | — | `"분자/분모"` → 백분율 정수(내림). `template: "{{DISCOUNT_AMT}}/{{PRICE_AMT}}"` 로 결합한 값에 건다(`"10600/25000"` → `42`). 형식이 맞지 않거나 분모가 0 이면 `null`, 빈 값은 그대로. 새 설정에는 `compute` 권장 |
 | `unique` | — | 목록에서 같은 값을 지운다. 처음 나온 순서를 유지하고 대소문자·공백은 맞추지 않는다(`["A", "B", "A"]` → `["A", "B"]`). 목록이 아니면 그대로 |
@@ -2067,14 +2147,26 @@ enrichment 실패를 응답으로 돌려주는 `error_policy` 와 행잉을 막�
 | `error_policy` | `"lenient"` | `"strict"` 면 enrichment 실패를 `code:1` 로 응답(+`stage`/`error_kind`) |
 | `request_deadline` | (없음) | 요청 전체 상한(초). 초과 시 timeout 응답 |
 
+**검사 설정 이전 안내** — 아래 옛 키는 기동 오류로 거부합니다. 오류 첫 줄이 옮길 위치와 값을 알려 줍니다. 새 키와 옛 키를 함께 적어도 기동 오류입니다.
+
+| 옛 키 | 새 키 | 값 |
+|---|---|---|
+| `defaults.unknown_doc_type` | `validation.checks.unknown_doc_type` | `warn` → `report`, `fail` → `fail` |
+| `defaults.llm_call_failure` | `validation.checks.llm_call_failure` | `warn` → `report`, `fail` → `fail` |
+| `formats.verify_extension` | `validation.checks.extension_mismatch` | `true` → `fail`, `false` → `disabled` |
+| `formats.verify_table_markup` | `validation.checks.broken_table` | `true` → `fail`, `false` → `disabled` |
+
+`validation` 아래 `checks` 외의 키와 `checks` 아래 모르는 검사 이름도 기동 오류입니다.
+
 - **캐시 활성 조건**: `llm_cache` **AND** `workflow_id`. interim root 는 요청 `interim_root` > env
   `INTERIM_ROOT` > 기본 `/nfs-root/interim` 순으로 항상 확보됩니다. 경로는
   `<interim_root>/<workflow_id>/<run_id>/llm_cache/<key>.json`. 로그에 호출별 `HIT`/`MISS`/`STORE` 와
   요청 종료 시 `[llm_cache] hit=.. miss=..` 요약이 남습니다.
 - **`error_policy`**: `lenient`(기본)은 enrichment 실패를 삼키고 `code:0`(기존 동작). `strict` 는
   실패 시 `code:1` + envelope 에 `stage`(실패 단계)·`error_kind`(`transient`/`permanent`/`timeout`)를 실어 줍니다.
-  LLM 호출 실패에 대해서는 설정 `defaults.llm_call_failure: fail` 과 범위가 같습니다(표 설명·레코드형 LLM 생성 필드·
-  PPT 페이지 설명·민감정보 분류 포함). 설정이 `fail` 이면 요청 `lenient` 로 해제할 수 없습니다.
+  LLM 호출 실패에 대해서는 설정 `validation.checks.llm_call_failure: fail` 과 범위가 같습니다(표 설명·레코드형 LLM 생성 필드·
+  PPT 페이지 설명·민감정보 분류 포함). 다만 `strict` 는 LLM 호출 실패가 아닌 보강 단계 오류에서도 중단하므로 설정 `fail` 보다 넓습니다.
+  설정이 `fail` 이면 요청 `lenient` 로 해제할 수 없습니다.
   단, **TOC/문서 품질검사(base enrichment)의 LLM 실패는 정책과 무관하게 하드페일**(`stage="enrichment"`, 기존 동작).
 - **`/chunker`** 는 파싱 결과를 입력받아 청킹만 하므로 LLM 호출이 없어 캐시는 실질 no-op 이며,
   `interim_ref`(=`"<workflow_id>/<run_id>"`)로 스코프만 전달합니다. 즉 캐시가 실제로 동작하는 단계는 **파싱(`/parser`)** 입니다.

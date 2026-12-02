@@ -104,10 +104,10 @@ async def test_broken_json_reaches_the_hook_as_raw_text(tmp_path: Path):
 async def test_jsonl_without_hook_is_read_as_list(tmp_path: Path):
     """훅이 처리하지 않은 줄 단위 JSON 은 줄마다 읽어 list 로 돌려준다(빈 줄은 건너뛴다).
 
-    입력은 실물 sample_files/monimo/monimo_shopping_hpp_sample.json(카드쇼핑 12건, 확장자 .json)
+    입력은 실물 sample_files/monimo/monimo_shop_hpp_sample.json(카드쇼핑 12건, 확장자 .json)
     에 빈 줄을 하나 끼운 것이다.
     """
-    sample = Path(__file__).resolve().parents[2] / "sample_files/monimo/monimo_shopping_hpp_sample.json"
+    sample = Path(__file__).resolve().parents[2] / "sample_files/monimo/monimo_shop_hpp_sample.json"
     lines = sample.read_text(encoding="utf-8").splitlines()
     src = tmp_path / "a.json"
     src.write_text("\n".join(lines[:1] + [""] + lines[1:]) + "\n", encoding="utf-8")
@@ -121,9 +121,9 @@ async def test_jsonl_without_hook_is_read_as_list(tmp_path: Path):
 async def test_single_line_jsonl_is_read_as_list(tmp_path: Path, suffix, wrap):
     """확장자가 .jsonl 이면 한 줄짜리도 1건짜리 list 다. 같은 내용의 .json 은 객체 그대로다.
 
-    입력은 실물 sample_files/monimo/monimo_shopping_hpp_sample.json 의 첫 줄(상품 1건)이다.
+    입력은 실물 sample_files/monimo/monimo_shop_hpp_sample.json 의 첫 줄(상품 1건)이다.
     """
-    sample = Path(__file__).resolve().parents[2] / "sample_files/monimo/monimo_shopping_hpp_sample.json"
+    sample = Path(__file__).resolve().parents[2] / "sample_files/monimo/monimo_shop_hpp_sample.json"
     line = sample.read_text(encoding="utf-8").splitlines()[0]
     src = tmp_path / f"a{suffix}"
     src.write_text(line + "\n", encoding="utf-8")

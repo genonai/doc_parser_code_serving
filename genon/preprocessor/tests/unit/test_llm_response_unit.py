@@ -418,13 +418,13 @@ def test_llm_failure_reason_is_one_line_with_cause(url, expected):
     assert lr.llm_failure_reason(caught.value) == expected
 
 
-# ── LLM 호출 실패 중단 판정(parse 설정 defaults.llm_call_failure · 요청 error_policy) ──
+# ── LLM 호출 실패 중단 판정(parse 설정 validation.checks.llm_call_failure · 요청 error_policy) ──
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize("config,request_policy,expected", [
-    ("warn", "lenient", False),
-    ("warn", "strict", True),
+    ("report", "lenient", False),
+    ("report", "strict", True),
     ("fail", "lenient", True),     # 요청 lenient 로 설정 fail 을 해제할 수 없다
     ("fail", "strict", True),
     (None, "strict", False),       # 파사드 — 판정을 싣지 않으므로 요청 strict 여도 종전 동작

@@ -180,7 +180,7 @@ def test_parse_then_chunk_exchange_refs_on_artifact_root(cfg):
 
 @pytest.mark.parametrize("key,stage,arg,output,summary", [
     ("chunk_validation", "chunk", {"parsed_ref": "k1/fixed", "output_ref": "k1/chunk"}, [{"text": "a"}],
-     {"action": "report", "count": 1, "reasons": {"too_short": 1}, "items": []}),
+     {"drop_scope": "chunk", "count": 1, "reasons": {"min_chars": 1}, "items": []}),
     # 청커가 chunk_size 를 하한으로 올린 사실(#821)
     ("chunk_size_raised", "chunk", {"parsed_ref": "k1/fixed", "output_ref": "k1/chunk"}, [{"text": "a"}],
      {"requested": 500, "applied": 1024}),
