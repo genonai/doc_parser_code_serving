@@ -7,8 +7,9 @@
  "owner": "",
  "params": {},
  "created_at": "2026-11-26 00:22:22",
- "updated_at": "2026-12-03 13:45:18",
+ "updated_at": "2026-12-03 13:49:36",
  "added_doc_types": [
+  "cs_sss",
   "h12b_hpp"
  ],
  "updated_by": "백영상"
