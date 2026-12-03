@@ -154,8 +154,8 @@ def judge(http_status: int | None, body: dict | None) -> str:
 실패 응답(`CHUNK_D002`, `stage: chunk_validation`)입니다.
 
 `drop_scope` 는 그 문서 유형에 적용된 drop 범위 설정입니다(예전 `action` 필드를 대신합니다). 모니모는 menu_ifp·term_ifp·faq_ifp 등이
-`chunk`(걸린 청크만 뺌), 상품설명서 3종·news_ifp 가 `document`(걸리면 문서 실패 `CHUNK_D003`)입니다. `document` 인데
-성공 응답에 요약이 붙었다면 기록만 하는 검사(`foreign_script`)로만 걸린 경우이며, 그 청크는 `data` 에 남아 있습니다.
+`chunk`(걸린 청크만 뺌), 상품설명서 3종·news_ifp 가 `document`(걸리면 문서 실패 `CHUNK_D003`)입니다. 글자 겹침
+(`char_stutter`)과 한국어·영어가 아닌 문자(`foreign_script`)는 문서 유형과 관계없이 문서 실패(`CHUNK_D003`)입니다.
 `count` 는 판정 건수이며 제외한 청크 수가 아닙니다. 걸린 청크가 실제로 빠졌는지는 `data` 의 청크 수로 판단합니다.
 
 ## 5. 시간 제한과 연결 끊김

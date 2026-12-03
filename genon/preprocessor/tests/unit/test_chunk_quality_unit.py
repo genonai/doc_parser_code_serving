@@ -115,7 +115,7 @@ _GOOD_STEP = (_chunk("결제일은 매월 14일이다."), "", "결제일은 매�
         {"index": 0, "page": 3, "reason": "blank", "message": "본문이 비어 있음", "preview": "HEADER: 1장 > [이름] 안내"},
         {"index": 1, "reason": "broken_chars", "message": "깨진 문자가 많음(깨진 문자 6자 / 전체 6자, 100%)",
          "preview": "\u241c\u241d\u241e가\u2401\u2402\u2403"},
-        {"index": 2, "page": 1, "reason": "repetition", "message": "같은 내용이 반복됨(같은 문구 29회)",
+        {"index": 2, "page": 1, "reason": "repetition", "message": "같은 내용이 반복됨(같은 문구 30회)",
          "preview": ""},
     ]}, id="report_uses_output_text_only"),
     # 코어가 마스킹 변환(display)을 넘기지 않으면 drop 으로 뺀 청크의 본문을 싣지 않는다.

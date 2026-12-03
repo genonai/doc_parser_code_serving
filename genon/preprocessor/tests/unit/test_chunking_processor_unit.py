@@ -984,7 +984,7 @@ async def test_validation_drops_bad_chunks_and_renumbers(caplog):
     body = ("처리 중 *** 발생했습니다. " * 30).strip()
     assert (summary["drop_scope"], summary["count"], summary["reasons"], summary["items"]) == (
         "chunk", 2, {"repetition": 2}, [
-            {"index": i, "reason": "repetition", "message": "같은 내용이 반복됨(같은 문구 29회)",
+            {"index": i, "reason": "repetition", "message": "같은 내용이 반복됨(같은 문구 30회)",
              "preview": f"섹션 {i + 1}\n{body}"[:cq.PREVIEW_MAX_CHARS], "section": [f"섹션 {i + 1}"]}
             for i in (0, 2)])
     # 같은 request 로 다시 청킹하면 앞 문서의 요약이 남지 않는다.

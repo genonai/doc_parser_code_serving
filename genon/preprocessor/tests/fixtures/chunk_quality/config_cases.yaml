@@ -21,7 +21,7 @@ cases:
           repetition: {count: 10, share: 0.5}
           broken_chars: {count: 3, share: 0.3}
           char_stutter: {run: 3}
-          foreign_script: {count: 10}
+          foreign_script: {count: 10, han_run: 10}
           max_chars: {count: 7000}
     expect: ok
     enabled: true

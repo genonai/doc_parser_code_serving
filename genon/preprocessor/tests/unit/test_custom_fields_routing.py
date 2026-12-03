@@ -687,6 +687,20 @@ def test_shipped_monimo_configs_use_db_column_names(resource_dir, config_name):
     assert "CONTENT_HASH" not in llm_outputs
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize("raw,expected", [("n", "N"), ("y", "Y"), ("N", "N"), ("Y", "Y")])
+def test_shipped_cs_sss_visible_yn_uppercased(raw, expected):
+    """적재·검색 단계는 VISIBLE_YN='Y' 만 검색 대상으로 보므로 소문자 원본 값도 대문자로 싣는다."""
+    from genon.preprocessor.processing.enrichment.tabular_custom_fields import (
+        apply_value_map, compile_value_map,
+    )
+
+    cfg = _load_shipped(Path(__file__).resolve().parents[2] / SITE_MONIMO / "custom_field_cs_sss.yaml")
+    fields = {"VISIBLE_YN": raw}
+    apply_value_map(fields, compile_value_map(cfg.get("value_map")))
+    assert fields == {"VISIBLE_YN": expected}
+
+
 # ── row_merge: 여러 행에 쪼개져 오는 값을 한 레코드로 접기 ───────────────────
 # 모니모 AI차트뷰(chartview_sss) 원천은 한 종목의 세부내용 JSON 하나를 게시물 라인번호
 # 1..N 으로 **문자 단위 절단**해 행마다 뿌린다. 구분자를 끼우면 JSON 이 복원되지 않는다.

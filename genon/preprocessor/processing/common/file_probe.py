@@ -10,6 +10,7 @@ facade 마다 구현이 갈리는 PDF 변환 계열(`convert_to_pdf`, `_has_any_
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 from pathlib import Path
@@ -198,7 +199,37 @@ def detect_unsupported_file(file_path: str) -> str | None:
     # 엑셀 읽기 경로는 그 예외를 사유 코드로 바꾸지 않으므로 여기서 손상 파일로 판정한다.
     if head.startswith(b"PK\x03\x04") and _is_broken_zip(file_path):
         return "손상된 파일(zip 구조 손상)"
+    # 끝이 잘린 PDF 는 docling PDF 백엔드(pdfium)가 열지 못해 사유 코드 없는 ConversionError 가 된다.
+    if pdf and _is_broken_pdf(file_path):
+        return "손상된 파일(PDF 구조 손상)"
     return None
+
+
+def _is_broken_pdf(file_path: str) -> bool:
+    """pdfium 이 형식 오류(FPDF_ERR_FORMAT)로 열지 못하면 True.
+
+    docling PDF 백엔드와 같은 라이브러리로 판정하므로 docling 이 열 수 있는 PDF(뒤에 바이트가
+    붙은 PDF, 증분 저장·선형화 PDF, %%EOF 가 없는 PDF 등 pdfium 이 복구하는 경우)는 막지 않는다.
+    비밀번호 오류 등 다른 오류 코드와 라이브러리 부재는 판정하지 않는다.
+    """
+    try:
+        import pypdfium2 as pdfium
+        import pypdfium2.raw as pdfium_c
+    except Exception:
+        return False
+    try:
+        # pdfium 은 thread safe 하지 않으므로 docling PDF 백엔드와 같은 프로세스 공용 잠금을 쓴다.
+        from docling.utils.locks import pypdfium2_lock as lock
+    except Exception:
+        lock = contextlib.nullcontext()
+    try:
+        with lock:
+            pdfium.PdfDocument(file_path).close()
+    except pdfium.PdfiumError as exc:
+        return getattr(exc, "err_code", None) == pdfium_c.FPDF_ERR_FORMAT
+    except Exception:
+        return False
+    return False
 
 
 def _is_broken_zip(file_path: str) -> bool:

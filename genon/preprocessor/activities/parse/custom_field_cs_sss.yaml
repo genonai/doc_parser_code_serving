@@ -37,6 +37,7 @@ fields:
   VISIBLE_YN:
     alias: [is_visible]
     default: "Y"
+    values: {"Y": [], "N": []}   # 소문자 y·n 을 대문자로 맞춤(검색 대상은 VISIBLE_YN='Y')
 require:
   fields: [CUSTOM_TITLE]
 body:

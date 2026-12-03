@@ -129,10 +129,10 @@ validation:
     # disabled=검사 안 함 | report=기록 | drop=chunk 제외 | fail=문서 처리 중단. 여러 검사에 걸리면 fail > drop > report 순
     # @options: disabled | report | drop | fail
     char_stutter: fail
-    # 한국어·영어가 아닌 문서 검사
+    # 한국어·영어가 아닌 문자가 섞인 chunk(일본어·중국어·러시아어 등). 모니모는 fail: 문서 유형과 관계없이 문서 처리 중단
     # disabled=검사 안 함 | report=기록 | drop=chunk 제외 | fail=문서 처리 중단. 여러 검사에 걸리면 fail > drop > report 순
     # @options: disabled | report | drop | fail
-    foreign_script: report
+    foreign_script: fail
     # chunk 최대 글자 수(HEADER 줄 포함) 초과. disabled | report. 넘은 chunk 는 버리지 않고 응답의
     # chunk_validation.max_length 와 로그로 알림. 주석을 풀면 validation.limits.max_chars.count 도 함께 지정 필요(없으면 시작 실패)
     # max_chars: report
@@ -142,7 +142,7 @@ validation:
 
   # limits: 판정 기준 숫자(고급). 적지 않으면 코드 기본값 사용. 항목은 manual/chunking_processor.md 참고
   #   min_chars: text·row·table, repetition: count·share, broken_chars: count·share,
-  #   char_stutter: run, foreign_script: count, max_chars: count
+  #   char_stutter: run, foreign_script: count·han_run, max_chars: count
 
 # 일반 문서(PDF·DOCX·HTML 등)의 표 모양은 이 파일이 정함(parse 단계 설정은 넘어오지 않음).
 # 문서 유형 설정(custom_fields)으로 레코드 단위 chunk 를 만드는 문서는 parse 단계가 chunk 본문을 완성하므로

@@ -7,13 +7,13 @@
 
 검사(같은 처리끼리는 앞의 것이 대표 사유다)
 
-  char_stutter    같은 글자 반복 덩어리가 연달아 붙음(선택 검사, 제목 포함)
+  char_stutter    같은 글자 반복 덩어리가 연달아 붙음, 웃음 표기 제외(선택 검사, 제목 포함)
   blank           판정용 텍스트가 공백뿐
   no_content      내용 문자(str.isalnum) 0자
   broken_chars    손상 문자 개수와 점유율이 모두 기준 이상
   repetition      반복 지표 하나가 횟수 기준 이상이고 중복 점유율도 기준 이상
   min_chars       내용 문자 수가 유형별 하한 미만
-  foreign_script  한국어·영어가 아닌 문자체계가 섞임(선택 검사, 제목 포함)
+  foreign_script  한국어·영어가 아닌 문자체계가 섞임, 한자가 길게 이어진 중국어 문장 포함(선택 검사, 제목 포함)
 
 검사마다 처리(disabled·report·drop·fail)를 정하고(적지 않은 검사는 disabled), 한 청크가 여러
 검사에 걸리면 판정한 검사들 중 가장 무거운 처리를 따른다(Config.mode, judge). 요청 doc_type 이
@@ -103,6 +103,7 @@ class Config:
     max_chars: int = 0              # 출력 청크 글자 수 상한(checks.max_chars: report 일 때만 0 초과). 보고만 한다(#528)
     stutter_min_run: int = 3        # char_stutter 의 글자당 반복 횟수
     foreign_min_count: int = 10     # foreign_script 의 외래 문자 수 하한
+    foreign_han_run: int = 10       # foreign_script 에서 외래 문자로 세는 한자 연속 길이 하한
     # drop 판정을 chunk 제외 대신 문서 실패로 처리할 문서유형(정규화한 이름).
     drop_whole_document: frozenset = field(default_factory=frozenset, compare=False, hash=False)
     # 이 문서에 적용된 drop 범위. chunk | document(요청 doc_type 이 drop_whole_document 에 있음)
@@ -125,7 +126,8 @@ _LIMITS = {
     "broken_chars": {"count": ("broken_min_count", 0), "share": ("broken_max_share", None)},
     # 1 이면 모든 한글 두 글자가 걸린다.
     "char_stutter": {"run": ("stutter_min_run", 2)},
-    "foreign_script": {"count": ("foreign_min_count", 1)},
+    # han_run 이 1 이면 한자 병기 한 글자까지 모두 외래 문자로 센다.
+    "foreign_script": {"count": ("foreign_min_count", 1), "han_run": ("foreign_han_run", 2)},
     "max_chars": {"count": ("max_chars", 1)},
 }
 _WHERE = "validation"
@@ -298,8 +300,10 @@ _CODE_LABELS = frozenset({"code", "formula"})
 
 @lru_cache(maxsize=8)
 def _phrase_re(min_count: int):
-    # 길이 4~50자 문구가 min_count 회 이상 연속.
-    return re.compile(r"(.{4,50}?)\1{%d,}" % (min_count - 1), re.S)
+    # 길이 4~50자 문구(group 1)가 같은 구분 공백(group 2)을 사이에 두고 min_count 회 이상 연속.
+    # 마지막 회차 뒤의 공백은 요구하지 않는다. 한 문단 안에 `문구 ` 를 이어 쓰면 판정 전 strip 이
+    # 마지막 공백을 지워, 공백까지 단위로 보면 10회가 9회로 세졌다.
+    return re.compile(r"(.{4,50}?)(\s*)(?:\1\2){%d,}\1" % (min_count - 2), re.S)
 
 
 @dataclass
@@ -332,8 +336,10 @@ class Verdict:
         if self.reason == "char_stutter":
             return f"같은 글자 {lim['stutter_min_run']}회 이상 반복 {m['stutter']}구간 연속"
         if self.reason == "foreign_script":
+            han = (f", {lim['foreign_han_run']}자 이상 이어진 한자 {m['han']}자 포함"
+                   if m.get("han") else "")
             return (f"한글과 다른 문자체계가 섞인 낱말 {m['mixed']}개, "
-                    f"다른 문자체계 {m['foreign']}자(하한 {lim['foreign_min_count']}자)")
+                    f"다른 문자체계 {m['foreign']}자(하한 {lim['foreign_min_count']}자{han})")
         return f"내용 문자 {m['content']}자 < 하한 {lim['min_chars']}자"
 
     def message(self) -> str:
@@ -360,8 +366,10 @@ class Verdict:
                 parts.append(f"같은 문구 {m['phrase']}회")
             return f"같은 내용이 반복됨({', '.join(parts)})"
         if self.reason == "foreign_script":
+            han = (f", 그중 {lim['foreign_han_run']}자 이상 이어진 한자 {m['han']}자"
+                   if m.get("han") else "")
             return (f"한국어·영어가 아닌 문자가 섞임(섞인 낱말 {m['mixed']}개, "
-                    f"다른 문자 {m['foreign']}자)")
+                    f"다른 문자 {m['foreign']}자{han})")
         if self.reason == "char_stutter":
             return f"같은 글자가 겹쳐 반복됨(같은 글자 {lim['stutter_min_run']}회 이상 반복 {m['stutter']}구간 연속)"
         return f"본문이 지나치게 짧음(글자·숫자 {m['content']}자, 최소 {lim['min_chars']}자)"
@@ -461,14 +469,17 @@ def _repetition(judged: str, min_count: int) -> tuple:
 
     best_phrase = 0
     for match in _phrase_re(min_count).finditer(judged):
-        unit = match.group(1)
+        unit, sep = match.group(1), match.group(2)
         if _has_alnum(unit):
-            best_phrase = max(best_phrase, len(match.group(0)) // len(unit))
-            dup.update(range(match.start() + len(unit), match.end()))
+            step = len(unit) + len(sep)
+            best_phrase = max(best_phrase, (len(match.group(0)) + len(sep)) // step)
+            dup.update(range(match.start() + step, match.end()))
     return best_run, best_line, best_phrase, sum(1 for i in dup if not judged[i].isspace())
 
 
 _STUTTER_CHAR_RE = re.compile("[\uac00-\ud7a3\u4e00-\u9fff]")
+# 웃음 소리를 적는 음절. 이 음절의 덩어리만 이어진 구간(하하하호호호)은 정상 표기로 보고 세지 않는다.
+_LAUGH_SYLLABLES = frozenset("하허호후흐히헤해크키킥큭캬깔껄낄")
 
 
 def _stutter(text: str, min_run: int) -> int:
@@ -476,17 +487,23 @@ def _stutter(text: str, min_run: int) -> int:
 
     한글 음절과 CJK 한자만 센다. 덩어리는 같은 글자의 최대 연속이라 이웃 덩어리는 서로 다른
     글자다 — `一一一一一一` 은 덩어리 하나로 센다. 공백·태그·다른 문자가 끼면 이어지지 않는다.
+    이어진 덩어리가 모두 웃음 음절(_LAUGH_SYLLABLES)이면 세지 않는다. 하나라도 다른 글자가 섞이면
+    (하하하나나나) 모든 덩어리를 센다.
     """
     best = chain = i = 0
+    laugh_only = True
     while i < len(text):
         j = i + 1
         while j < len(text) and text[j] == text[i]:
             j += 1
         if j - i >= min_run and _STUTTER_CHAR_RE.match(text[i]):
             chain += 1
-            best = max(best, chain)
+            laugh_only = laugh_only and text[i] in _LAUGH_SYLLABLES
+            if not laugh_only:
+                best = max(best, chain)
         else:
             chain = 0
+            laugh_only = True
         i = j
     return best
 
@@ -497,7 +514,10 @@ _WORD_RE = re.compile(r"[^\W_]+")
 
 # 외래 문자로 세는 문자체계. 유니코드 글자 이름의 첫 낱말(HALFWIDTH·FULLWIDTH 다음 낱말)로 가린다.
 # 한글·라틴·그리스와, 문자체계가 아닌 글자(수식 글자·단위 기호·수학 문자·반각 한글 자모·미할당
-# 코드포인트)는 목록에 없으므로 세지 않는다. 한자는 KS X 1001 밖의 것만 센다.
+# 코드포인트)는 목록에 없으므로 세지 않는다. 한자는 KS X 1001 밖의 것만 센다(_is_foreign). 단
+# 한글·공백 없이 han_run 자 이상 붙어 이어진 한자는 KS X 1001 안의 것이라도 중국어 문장으로 보고
+# 센다(_foreign). 한국어 문서의 한자 병기는 保險·被保險者 처럼 몇 자씩 끊기고, 번체·한국 한자로 쓴
+# 중국어 문장은 한자가 수십 자씩 이어진다.
 _FOREIGN_SCRIPTS = frozenset((
     "HIRAGANA", "KATAKANA", "BOPOMOFO", "YI", "CYRILLIC", "ARMENIAN", "GEORGIAN", "HEBREW",
     "ARABIC", "SYRIAC", "THAANA", "ETHIOPIC", "THAI", "LAO", "KHMER", "MYANMAR", "TIBETAN",
@@ -530,15 +550,33 @@ def _is_foreign(c: str) -> bool:
     return words[0] in _FOREIGN_SCRIPTS
 
 
-def _foreign(text: str) -> tuple:
-    """(한글과 외래 문자가 함께 든 낱말 수, 외래 문자 수)."""
-    foreign = sum(1 for c in text if ord(c) >= 0x250 and _is_foreign(c))
+# 한자: CJK 통합 한자(확장 A·B 이후 포함)와 호환 한자.
+_HAN_RE = re.compile("[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0003134f]+")
+
+
+def _foreign(text: str, han_run: int) -> tuple:
+    """(한글과 외래 문자가 함께 든 낱말 수, 외래 문자 수, 그중 han_run 자 이상 이어진 한자 수).
+
+    이어진 한자는 덩어리째 외래 문자로 센다. 섞인 낱말은 _is_foreign 글자만 본다 — 保險나이 처럼
+    KS X 1001 한자를 한글에 붙여 쓴 것은 한자 병기와 구분할 수 없다.
+    """
+    han = 0
+
+    def _cut(match):
+        nonlocal han
+        if len(match.group(0)) < han_run:
+            return match.group(0)
+        han += len(match.group(0))
+        return ""
+
+    rest = _HAN_RE.sub(_cut, text)
+    foreign = han + sum(1 for c in rest if ord(c) >= 0x250 and _is_foreign(c))
     if not foreign:
-        return 0, 0
+        return 0, 0, 0
     mixed = sum(1 for m in _WORD_RE.finditer(text)
                 if any(_is_foreign(c) for c in m.group(0))
                 and any(0xAC00 <= ord(c) <= 0xD7A3 for c in m.group(0)))
-    return mixed, foreign
+    return mixed, foreign, han
 
 
 def measure(text: Optional[str], *, prefix_len: int = 0, repeat_min_count: int = 10) -> dict:
@@ -602,11 +640,12 @@ def judge(text: Optional[str], *, kind: str = "docling", code_like: bool = False
                 measures["stutter"] = stutter
                 limits["stutter_min_run"] = cfg.stutter_min_run
         if on("foreign_script"):
-            mixed, foreign = _foreign(whole)
+            mixed, foreign, han = _foreign(whole, cfg.foreign_han_run)
             if mixed or foreign >= cfg.foreign_min_count:
                 hits.append("foreign_script")
-                measures.update(mixed=mixed, foreign=foreign)
-                limits["foreign_min_count"] = cfg.foreign_min_count
+                measures.update(mixed=mixed, foreign=foreign, han=han)
+                limits.update(foreign_min_count=cfg.foreign_min_count,
+                              foreign_han_run=cfg.foreign_han_run)
     if not text_only:
         m = measure(text, prefix_len=prefix_len, repeat_min_count=cfg.repeat_min_count)
         if m["blank"] and on("blank"):

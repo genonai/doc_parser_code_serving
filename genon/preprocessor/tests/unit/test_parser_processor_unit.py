@@ -861,6 +861,27 @@ def test_detect_unsupported_file_truncated_zip(tmp_path):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("cut,expected", [
+    (lambda b: b, None),
+    (lambda b: b + b"\x00garbage" * 200, None),  # 뒤에 붙은 바이트는 pdfium 이 무시한다
+    (lambda b: b[: len(b) // 2], "손상된 파일(PDF 구조 손상)"),
+], ids=["ok", "trailing-bytes", "truncated"])
+def test_detect_unsupported_file_truncated_pdf(tmp_path, cut, expected):
+    """끝이 잘린 PDF 는 손상 파일로 판정한다. docling 이 여는 PDF 는 막지 않는다."""
+    from pypdf import PdfWriter
+    from genon.preprocessor.processing.common.file_probe import detect_unsupported_file
+
+    w = PdfWriter()
+    w.add_blank_page(200, 200)
+    ok = tmp_path / "ok.pdf"
+    with open(ok, "wb") as fh:
+        w.write(fh)
+    f = tmp_path / "doc.pdf"
+    f.write_bytes(cut(ok.read_bytes()))
+    assert detect_unsupported_file(str(f)) == expected
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("ext,content,expected", [
     (".pdf", b"<html><body>page</body></html>", "텍스트"),
     (".docx", b"%PDF-1.4 body", "PDF"),
