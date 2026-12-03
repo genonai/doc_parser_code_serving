@@ -1,0 +1,15 @@
+{
+ "id": "parse_8",
+ "stage": "parse",
+ "title": "파싱 h12a r12",
+ "description": "",
+ "author": "백영상",
+ "author_id": "yspaik",
+ "owner": "백영상",
+ "source_id": "parse",
+ "params": {},
+ "created_at": "2026-12-03 13:19:31",
+ "updated_at": "2026-12-03 13:19:31",
+ "updated_by": "백영상",
+ "doc_type": "h12a_hpp"
+}

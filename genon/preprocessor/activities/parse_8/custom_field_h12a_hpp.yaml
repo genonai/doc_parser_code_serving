@@ -1,0 +1,23 @@
+# 링크(카드) 12회차 시험 — h12a_hpp custom_fields
+doc_type: h12a_hpp
+schema: v2
+source:
+  kind: records
+  records_at: linkList
+fields:
+  BIZ_ID:
+    alias: [linkId]
+  GROUP_C:
+    const: HPP
+  TITLE:
+    alias: [title]
+    transform: to_text
+  LINK_URL:
+    alias: [url]
+  DESCRIPTION:
+    alias: [desc]
+    transform: to_text
+require:
+  fields: [TITLE]
+body:
+  fields: [TITLE, DESCRIPTION]
