@@ -312,3 +312,48 @@ def test_heading_paths_become_chunk_header(tmp_path: Path):
         f"HEADER: 상품 분류 > 구성 | {_ROOT} > 보험금 지급사유 및 지급제한사항 > 보험금 지급사유 | 보장 표 > 1종·2종",
     ]
     assert "_section_header_paths" not in extract_metadata_from_document(doc)
+
+
+# 상품화재 ZPB257140 현장 원천 2346~2363줄 발췌(오류 캡쳐 02_상품화재_오류_원천). 표는 캡쳐 2363줄 뒤를 닫아 보충했다.
+_SSF_ROOT = "무배당 삼성화재 상해보험 행복한 안심파트너(2601.13)"
+_SSF_FORMULA = "산출식 : “영업보험료 ÷ (참조순보험료 + 상품군별 평균사업비) × 100”"
+SSF_FORMULA_EXCERPT = f"""## 보험가격지수
+
+~~~yaml
+context_path: ["{_SSF_ROOT}", "보험가격지수"]
+~~~
+
+### {_SSF_FORMULA}
+
+~~~yaml
+context_path: ["{_SSF_ROOT}", "보험가격지수", "{_SSF_FORMULA}"]
+~~~
+
+<table>
+<tbody>
+<tr>
+<td>보험가격지수란?</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+"""
+
+
+@pytest.mark.unit
+def test_heading_link_matches_docling_unicode_cleanup(tmp_path: Path):
+    """원천에 HTML 표가 있으면 docling 이 heading 의 곡선 따옴표를 `"` 로 바꿔도 연결이 멈추지 않는다."""
+    pytest.importorskip("docling.document_converter", exc_type=ImportError)
+    from docling.document_converter import DocumentConverter
+
+    from genon.preprocessor.processing.common import section_header_paths as shp
+
+    spec = HeadingMetadataSpec.from_config({"header_from": "context_path", "exclude_text_fields": ["*"]})
+    result = spec.apply(SSF_FORMULA_EXCERPT, "ZPB257140.md", MarkdownSectionsSpec.from_config({}))
+    src = tmp_path / "ZPB257140.md"
+    src.write_text(result.text, encoding="utf-8")
+    doc = DocumentConverter().convert(src).document
+
+    assert sorted(shp.link(doc, result.headings, "ZPB257140.md").values()) == [
+        [_SSF_ROOT, "보험가격지수"], [_SSF_ROOT, "보험가격지수", _SSF_FORMULA],
+    ]

@@ -24,10 +24,20 @@ from genon.preprocessor.processing.enrichment.field_transforms import (
 
 _TITLE_NOISE_RE = re.compile(r"[\s*_`]+")
 
+# docling html_backend `HTMLDocumentBackend._clean_unicode` 의 치환표 사본이다. 원천 md 에 HTML 블록이
+# 있으면 md 백엔드가 문서 전체를 HTML 백엔드로 다시 변환하므로 docling heading 제목에만 이 치환이 적용된다.
+# 공용 모듈은 docling 을 import 하지 않으므로 표를 옮겨 두었다. docling 쪽 표가 바뀌면 함께 고친다.
+_DOCLING_UNICODE_TABLE = str.maketrans({
+    "\u00a0": " ", "\u200b": "", "\u200c": "", "\u200d": "",
+    "\u2010": "-", "\u2011": "-", "\u2012": "-", "\u2013": "-", "\u2014": "-", "\u2015": "-",
+    "\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2026": "...",
+    "\u00ad": "", "\ufeff": "", "\u202f": " ", "\u2060": "",
+})
+
 
 def _title_key(text: Any) -> str:
-    # 원천 제목과 docling 제목은 강조 표기(`**`, `_`, 백틱)를 벗기는 정도가 다를 수 있다
-    return _TITLE_NOISE_RE.sub("", str(text or "")).casefold()
+    # 원천 제목과 docling 제목은 강조 표기(`**`, `_`, 백틱)를 벗기는 정도와 따옴표·대시 표기가 다를 수 있다
+    return _TITLE_NOISE_RE.sub("", str(text or "").translate(_DOCLING_UNICODE_TABLE)).casefold()
 
 
 def _docling_headings(document: Any) -> list[tuple[Any, int]]:

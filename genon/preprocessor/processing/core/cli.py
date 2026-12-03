@@ -51,7 +51,7 @@ def _to_jsonable(result):
 def _summary(payload) -> str:
     """산출 모양에 맞는 한 줄 요약.
 
-    세는 대상이 형식마다 다르다. 요소 개수만 세면 문서형 파싱이 늘 0건으로 보인다 —
+    세는 대상이 형식마다 다르다. element 개수만 세면 문서형 파싱이 늘 0건으로 보인다 —
     정상 처리된 문서를 실패로 오해하게 된다.
     """
     if isinstance(payload, list):
@@ -60,7 +60,7 @@ def _summary(payload) -> str:
         return "산출 1건"
     elements = payload.get("elements") or []
     if elements:
-        return f"요소 {len(elements)}건"
+        return f"element {len(elements)}건"
     document = payload.get("document") or {}
     if document:
         return (f"문서형 · 텍스트 {len(document.get('texts') or [])}개"
